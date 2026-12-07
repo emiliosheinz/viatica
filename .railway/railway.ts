@@ -12,5 +12,5 @@ export default defineRailway(() => {
     env: { DATABASE_URL: db.env.DATABASE_URL },
   })
 
-  return project('viatica', { resources: [app, db] })
+  return project('Viatica', { resources: [app, db] })
 })
