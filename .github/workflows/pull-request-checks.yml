@@ -1,8 +1,8 @@
 name: Pull request checks
 
 # Pull request gate: lint and format, types, unit and integration tests,
-# workflow files and end-to-end tests against the production image. Every job
-# skips draft pull requests.
+# workflow files and end-to-end tests against the production image. Draft pull
+# requests run every check too, so a PR is known green before it is marked ready.
 #
 # "Ready to merge" is the only required check: renaming it silently drops it
 # from the ruleset, and every new job must join its needs list. Keep the job
@@ -10,7 +10,7 @@ name: Pull request checks
 
 on:
   pull_request:
-    types: [opened, reopened, synchronize, ready_for_review]
+    types: [opened, reopened, synchronize]
     branches: [main]
 
 concurrency:
@@ -23,7 +23,6 @@ permissions:
 jobs:
   node-checks:
     name: ${{ matrix.name }}
-    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
@@ -50,7 +49,6 @@ jobs:
 
   integration:
     name: Integration tests
-    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
@@ -83,7 +81,6 @@ jobs:
 
   workflow-files:
     name: Workflow files
-    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -100,7 +97,6 @@ jobs:
 
   e2e:
     name: End-to-end tests
-    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -130,7 +126,7 @@ jobs:
   # skipped required check counts as passing; anything but success fails it.
   ready-to-merge:
     name: Ready to merge
-    if: ${{ always() && !github.event.pull_request.draft }}
+    if: ${{ always() }}
     needs: [node-checks, integration, workflow-files, e2e]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
