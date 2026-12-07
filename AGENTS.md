@@ -8,7 +8,7 @@ building a feature).
 
 - Node 24, run directly from TypeScript via native type stripping (no build step, no `dist/`).
 - TypeScript 7 for type checking only (`tsc` emits nothing).
-- Hono HTTP server, Drizzle ORM over the `postgres` driver, Postgres 17, zod for validation.
+- Hono HTTP server, Drizzle ORM over the `postgres` driver, Postgres 18, zod for validation.
 - Biome for lint and format, Vitest for tests, pnpm for packages.
 - Deployed to Railway from `main` (Dockerfile at the root, infra in `.railway/railway.ts`).
 
