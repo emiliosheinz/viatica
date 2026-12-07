@@ -1,0 +1,55 @@
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: viatica
+      POSTGRES_PASSWORD: viatica
+      POSTGRES_DB: viatica
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U viatica"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  app:
+    build:
+      context: .
+      target: dev
+    environment:
+      DATABASE_URL: postgres://viatica:viatica@db:5432/viatica
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./src:/app/src
+      - ./drizzle:/app/drizzle
+    command: sh -c 'node src/db/migrate.ts && exec pnpm dev'
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # Production image, used by e2e tests (pnpm e2e:up). Mirrors Railway: migrate, then serve.
+  app-prod:
+    profiles: [e2e]
+    build:
+      context: .
+      target: prod
+    environment:
+      DATABASE_URL: postgres://viatica:viatica@db:5432/viatica
+    ports:
+      - "3001:3000"
+    command: sh -c 'node src/db/migrate.ts && exec node src/index.ts'
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/health || exit 1"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:
