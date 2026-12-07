@@ -1,0 +1,10 @@
+node_modules
+.git
+.github
+.claude
+.specs
+.env
+coverage
+test
+**/*.test.ts
+.railway
