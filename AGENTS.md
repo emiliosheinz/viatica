@@ -10,9 +10,7 @@ building a feature).
 - TypeScript 7 for type checking only (`tsc` emits nothing).
 - Hono HTTP server, Drizzle ORM over the `postgres` driver, Postgres 17, zod for validation.
 - Biome for lint and format, Vitest for tests, pnpm for packages.
-- Deployed to Railway from `main` (Dockerfile at the root). The service and Postgres are configured
-  in the Railway dashboard: pre-deploy `node src/db/migrate.ts`, healthcheck `/health`,
-  `DATABASE_URL` referenced from the Postgres service.
+- Deployed to Railway from `main` (Dockerfile at the root, infra in `.railway/railway.ts`).
 
 ## Commands
 
@@ -45,6 +43,7 @@ src/
 test/integration/   tests that need a real Postgres
 test/e2e/           tests that hit a running server over HTTP (E2E_BASE_URL)
 drizzle/            generated SQL migrations (commit them, never edit applied ones)
+.railway/railway.ts Railway infrastructure (service, Postgres, pre-deploy, healthcheck)
 ```
 
 ## Conventions
@@ -84,5 +83,5 @@ drizzle/            generated SQL migrations (commit them, never edit applied on
   renaming `Ready to merge` silently drops it from the `main` ruleset.
 - Non-draft PRs get auto-merge (squash) enabled; they merge when `Ready to merge` passes, and
   Railway deploys `main`. Open a draft PR when it should not merge yet.
-- Never push to `main`, force-push, merge PRs, or change Railway settings / run `railway up` from an
+- Never push to `main`, force-push, merge PRs, or run `railway config apply` / `railway up` from an
   agent session.
