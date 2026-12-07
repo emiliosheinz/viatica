@@ -5,7 +5,7 @@ import { defineRailway, github, postgres, project, service } from 'railway/iac'
 export default defineRailway(() => {
   const db = postgres('postgres')
   const app = service('viatica', {
-    source: github('emiliosheinz/viatica', { branch: 'main' }),
+    source: github('emiliosheinz/viatica', { branch: 'main', checkSuites: false }),
     preDeploy: 'node src/db/migrate.ts',
     healthcheck: '/health',
     healthcheckTimeout: 60,
