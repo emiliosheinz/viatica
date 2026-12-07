@@ -1,0 +1,34 @@
+name: Warm main caches
+
+# Pull requests can read caches saved on main but never write their own, so
+# this workflow refreshes main's pnpm store after every merge. Its job names
+# must not match any Pull request checks job name, or a push to main could
+# satisfy a required check.
+
+on:
+  push:
+    branches: [main]
+
+# Runs queue instead of cancelling, so back-to-back merges never leave main
+# half-warmed.
+concurrency:
+  group: ${{ github.workflow }}
+
+permissions:
+  contents: read
+
+jobs:
+  dependencies:
+    name: Dependencies
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node, pnpm and dependencies, and save the pnpm store
+        uses: ./.github/actions/setup-toolchain
+        with:
+          save-cache: "true"

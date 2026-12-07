@@ -1,0 +1,145 @@
+name: Pull request checks
+
+# Pull request gate: lint and format, types, unit and integration tests,
+# workflow files and end-to-end tests against the production image. Every job
+# skips draft pull requests.
+#
+# "Ready to merge" is the only required check: renaming it silently drops it
+# from the ruleset, and every new job must join its needs list. Keep the job
+# names in sync with AGENTS.md.
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  node-checks:
+    name: ${{ matrix.name }}
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Lint and format
+            command: pnpm lint
+          - name: Type check
+            command: pnpm typecheck
+          - name: Unit tests
+            command: pnpm test:unit
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node, pnpm and dependencies
+        uses: ./.github/actions/setup-toolchain
+
+      - name: ${{ matrix.name }}
+        run: ${{ matrix.command }}
+
+  integration:
+    name: Integration tests
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: viatica
+          POSTGRES_USER: viatica
+          POSTGRES_PASSWORD: viatica
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgres://viatica:viatica@localhost:5432/viatica
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node, pnpm and dependencies
+        uses: ./.github/actions/setup-toolchain
+
+      - name: Integration tests
+        run: pnpm test:integration
+
+  workflow-files:
+    name: Workflow files
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Lint workflows with actionlint
+        run: >-
+          docker run --rm -v "$PWD:/repo" -w /repo
+          rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+          -color
+
+  e2e:
+    name: End-to-end tests
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node, pnpm and dependencies
+        uses: ./.github/actions/setup-toolchain
+
+      - name: Start the production image with Postgres
+        run: pnpm e2e:up
+
+      - name: End-to-end tests
+        run: pnpm test:e2e
+
+      - name: Collect service logs
+        if: failure() || cancelled()
+        run: docker compose --profile e2e logs --no-color
+
+      - name: Tear down the e2e stack
+        if: always()
+        run: docker compose --profile e2e down -v --remove-orphans
+
+  # The one required check. It runs even when a dependency fails, because a
+  # skipped required check counts as passing; anything but success fails it.
+  ready-to-merge:
+    name: Ready to merge
+    if: ${{ always() && !github.event.pull_request.draft }}
+    needs: [node-checks, integration, workflow-files, e2e]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every check to pass
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Results: $RESULTS"
+          for result in $RESULTS; do
+            [ "$result" = success ] || { echo "::error::A check ended as $result"; exit 1; }
+          done

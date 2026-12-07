@@ -27,7 +27,7 @@ building a feature).
 | `pnpm db:migrate` | Apply pending migrations. |
 
 Definition of done: `pnpm check` and `pnpm test:integration` pass; e2e passes when the change
-touches boot, HTTP or Docker. CI runs all three on every PR.
+touches boot, HTTP or Docker. CI runs all three on every ready PR.
 
 ## Layout
 
@@ -77,8 +77,11 @@ drizzle/            generated SQL migrations (commit them, never edit applied on
 
 ## Delivery
 
-- Branch from `main`, open a PR. CI runs `check`, `integration`, `e2e`.
-- Non-draft PRs get auto-merge (squash) enabled; they merge when checks pass, and Railway deploys
-  `main`. Open a draft PR when it should not merge yet.
+- Branch from `main`, open a PR. `Pull request checks` runs Lint and format, Type check, Unit
+  tests, Integration tests, Workflow files and End-to-end tests, then `Ready to merge`, the only
+  required check. A new job must join `Ready to merge`'s `needs` list or it will not block merging;
+  renaming `Ready to merge` silently drops it from the `main` ruleset. Draft PRs skip every check.
+- Non-draft PRs get auto-merge (squash) enabled; they merge when `Ready to merge` passes, and
+  Railway deploys `main`. Open a draft PR when it should not merge yet.
 - Never push to `main`, force-push, merge PRs, or run `railway config apply` / `railway up` from an
   agent session.
