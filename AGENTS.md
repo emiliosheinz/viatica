@@ -81,7 +81,6 @@ drizzle/            generated SQL migrations (commit them, never edit applied on
   tests, Integration tests, Workflow files and End-to-end tests, then `Ready to merge`, the only
   required check. A new job must join `Ready to merge`'s `needs` list or it will not block merging;
   renaming `Ready to merge` silently drops it from the `main` ruleset.
-- Non-draft PRs get auto-merge (squash) enabled; they merge when `Ready to merge` passes, and
-  Railway deploys `main`. Open a draft PR when it should not merge yet.
+- A person squash-merges the PR once `Ready to merge` passes, and Railway deploys `main`.
 - Never push to `main`, force-push, merge PRs, or run `railway config apply` / `railway up` from an
   agent session.
