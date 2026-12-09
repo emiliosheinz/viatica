@@ -4,6 +4,7 @@ import { parseEnv } from './env.ts'
 const valid = {
   DATABASE_URL: 'postgres://u:p@localhost:5432/db',
   TELEGRAM_BOT_TOKEN: '123:abc',
+  TELEGRAM_WEBHOOK_SECRET: 'webhook-secret_1',
 }
 
 describe('parseEnv', () => {
@@ -12,6 +13,7 @@ describe('parseEnv', () => {
       DATABASE_URL: 'postgres://u:p@localhost:5432/db',
       PORT: 3000,
       TELEGRAM_BOT_TOKEN: '123:abc',
+      TELEGRAM_WEBHOOK_SECRET: 'webhook-secret_1',
     })
   })
 
@@ -41,5 +43,23 @@ describe('parseEnv', () => {
     expect(parseEnv({ ...valid, TELEGRAM_BOT_TOKEN: ' 123:abc\n' }).TELEGRAM_BOT_TOKEN).toBe(
       '123:abc',
     )
+  })
+
+  it.each([
+    ['missing', undefined],
+    ['empty', ''],
+    ['longer than 256 characters', 'a'.repeat(257)],
+    ['using characters Telegram rejects', 'secret!'],
+  ])('throws naming TELEGRAM_WEBHOOK_SECRET when it is %s', (_, secret) => {
+    expect(() => parseEnv({ ...valid, TELEGRAM_WEBHOOK_SECRET: secret })).toThrow(
+      /TELEGRAM_WEBHOOK_SECRET/,
+    )
+  })
+
+  it('accepts a 256-character TELEGRAM_WEBHOOK_SECRET and trims a pasted one', () => {
+    const secret = 'a'.repeat(256)
+    expect(
+      parseEnv({ ...valid, TELEGRAM_WEBHOOK_SECRET: ` ${secret}\n` }).TELEGRAM_WEBHOOK_SECRET,
+    ).toBe(secret)
   })
 })
