@@ -1,0 +1,65 @@
+import { describe, expect, it } from 'vitest'
+import { parseCurrency, parseSimple } from './parse-simple.ts'
+
+describe('parseSimple', () => {
+  it.each([
+    ['25 eur lunch', { amount: 25, currency: 'EUR', category: 'food', description: 'lunch' }],
+    [
+      'almoço 32,50 reais',
+      { amount: 32.5, currency: 'BRL', category: 'food', description: 'almoço' },
+    ],
+    [
+      '12.5 usd uber',
+      { amount: 12.5, currency: 'USD', category: 'transport', description: 'uber' },
+    ],
+    [
+      '  Uber aeroporto   40 R$ ',
+      { amount: 40, currency: 'BRL', category: 'transport', description: 'Uber aeroporto' },
+    ],
+    [
+      'almoco com amigos 80 reais',
+      { amount: 80, currency: 'BRL', category: 'food', description: 'almoco com amigos' },
+    ],
+    ['200 € hotel', { amount: 200, currency: 'EUR', category: 'lodging', description: 'hotel' }],
+    ['Museu 15 Euros', { amount: 15, currency: 'EUR', category: 'leisure', description: 'Museu' }],
+    [
+      '30 dólares presente',
+      { amount: 30, currency: 'USD', category: 'shopping', description: 'presente' },
+    ],
+  ])('reads %j', (text, expected) => {
+    expect(parseSimple(text)).toEqual(expected)
+  })
+
+  it.each([
+    ['free text', 'spent 15 reais on lunch'],
+    ['several amounts', 'lunch 50 reais and uber 20 reais'],
+    ['a missing currency', '25 lunch'],
+    ['a zero amount', '0 eur lunch'],
+    ['a negative amount', '-3 eur lunch'],
+    ['an unknown keyword', '25 eur souvenirs'],
+    ['conflicting keywords', '25 eur uber lunch'],
+    ['no description', '25 eur'],
+    ['a date word', 'almoço ontem 30 reais'],
+    ['a written date', '25 eur lunch 3/12'],
+    ['a thousands separator', '1.200 reais hotel'],
+    ['three decimals', '12.345 eur lunch'],
+    ['an unsupported currency', '25 gbp lunch'],
+    ['an empty message', ''],
+  ])('returns null for %s', (_, text) => {
+    expect(parseSimple(text)).toBeNull()
+  })
+})
+
+describe('parseCurrency', () => {
+  it.each([
+    ['BRL', ['brl', 'R$', 'real', 'Reais']],
+    ['EUR', ['eur', '€', 'euro', 'EUROS']],
+    ['USD', ['usd', 'US$', 'dólar', 'dólares', 'dolar', 'dollar', 'dollars']],
+  ])('reads every alias of %s', (code, aliases) => {
+    for (const alias of aliases) expect(parseCurrency(alias)).toBe(code)
+  })
+
+  it('returns undefined for a word that names no currency', () => {
+    expect(parseCurrency('libras')).toBeUndefined()
+  })
+})
