@@ -15,6 +15,13 @@
       "when": 1796824952620,
       "tag": "0001_processed_updates",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796826786437,
+      "tag": "0002_expenses",
+      "breakpoints": true
     }
   ]
 }

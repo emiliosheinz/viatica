@@ -1,5 +1,20 @@
 // Drizzle table definitions live here. `pnpm db:generate` diffs this file into ./drizzle.
-import { bigint, integer, pgTable, text, timestamp } from 'drizzle-orm/pg-core'
+import { sql } from 'drizzle-orm'
+import {
+  bigint,
+  char,
+  check,
+  date,
+  integer,
+  numeric,
+  pgEnum,
+  pgTable,
+  smallint,
+  text,
+  timestamp,
+  uniqueIndex,
+} from 'drizzle-orm/pg-core'
+import { CATEGORIES } from '../expenses/categories.ts'
 
 /** People allowed to use the bot. Rows are seeded by hand at go-live. */
 export const users = pgTable('users', {
@@ -15,3 +30,47 @@ export const processedUpdates = pgTable('processed_updates', {
   updateId: bigint('update_id', { mode: 'number' }).primaryKey(),
   processedAt: timestamp('processed_at', { withTimezone: true }).notNull().defaultNow(),
 })
+
+export const expenseCategory = pgEnum('expense_category', CATEGORIES)
+
+/** Pending means no rate was found yet; the BRL fields stay empty until a later retry converts it. */
+export const conversionStatus = pgEnum('conversion_status', ['converted', 'pending'])
+
+/** One row per expense item; a message listing several expenses yields one row per item_index. */
+export const expenses = pgTable(
+  'expenses',
+  {
+    id: integer().primaryKey().generatedAlwaysAsIdentity(),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id),
+    // Money stays a decimal string so amounts never pass through binary floats.
+    originalAmount: numeric('original_amount', { precision: 14, scale: 2 }).notNull(),
+    originalCurrency: char('original_currency', { length: 3 }).notNull(),
+    baseAmount: numeric('base_amount', { precision: 14, scale: 2 }),
+    exchangeRate: numeric('exchange_rate', { precision: 18, scale: 8 }),
+    conversionStatus: conversionStatus('conversion_status').notNull(),
+    category: expenseCategory().notNull(),
+    description: text().notNull(),
+    purchasedAt: timestamp('purchased_at', { withTimezone: true }).notNull(),
+    // Local days in the group's timezone, fixed at logging time.
+    usageStart: date('usage_start').notNull(),
+    usageEnd: date('usage_end').notNull(),
+    telegramUserMessageId: bigint('telegram_user_message_id', { mode: 'number' }).notNull(),
+    itemIndex: smallint('item_index').notNull().default(0),
+    telegramBotMessageId: bigint('telegram_bot_message_id', { mode: 'number' }),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    // A redelivered message hits the same keys, so each item is stored once.
+    uniqueIndex('expenses_message_item_unique').on(table.telegramUserMessageId, table.itemIndex),
+    check('expenses_usage_period_order', sql`${table.usageEnd} >= ${table.usageStart}`),
+    check(
+      'expenses_conversion_fields',
+      sql`(${table.conversionStatus} = 'converted' and ${table.baseAmount} is not null and ${table.exchangeRate} is not null)
+        or (${table.conversionStatus} = 'pending' and ${table.baseAmount} is null and ${table.exchangeRate} is null)`,
+    ),
+  ],
+)
