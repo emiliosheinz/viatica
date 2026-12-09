@@ -39,11 +39,12 @@ src/
   db/client.ts      createDb(url) -> { db, ping, close }
   db/schema.ts      Drizzle tables (all tables go here until it gets too big to read)
   db/migrate.ts     runMigrations(url); also the CLI used by Railway pre-deploy
+  jobs/daily.ts     runDailyJob(deps); also the CLI the daily Railway cron runs (saves FX rates)
   **/*.test.ts      unit tests, next to the code
 test/integration/   tests that need a real Postgres
 test/e2e/           tests that hit a running server over HTTP (E2E_BASE_URL)
 drizzle/            generated SQL migrations (commit them, never edit applied ones)
-.railway/railway.ts Railway infrastructure (service, Postgres, pre-deploy, healthcheck)
+.railway/railway.ts Railway infrastructure (service, cron service, Postgres, pre-deploy, healthcheck)
 ```
 
 ## Conventions
