@@ -72,12 +72,16 @@ describe('findPendingRequest', () => {
 })
 
 describe('deletePendingRequest', () => {
-  it('removes the request', async () => {
-    const row = (await query()) ?? expect.unreachable('request not found')
+  it("removes the user's request for the bot message, even after it expired", async () => {
+    await deletePendingRequest(db, { telegramBotMessageId: botMessageId, userId: otherUserId })
+    expect(await query()).toBeDefined()
 
-    await deletePendingRequest(db, row.id)
+    await deletePendingRequest(db, { telegramBotMessageId: botMessageId, userId })
 
-    const left = await db.select().from(pendingRequests).where(eq(pendingRequests.id, row.id))
+    const left = await db
+      .select()
+      .from(pendingRequests)
+      .where(eq(pendingRequests.telegramBotMessageId, botMessageId))
     expect(left).toEqual([])
   })
 })

@@ -28,6 +28,17 @@ export async function findPendingRequest(
   return row
 }
 
-export async function deletePendingRequest(db: Database['db'], id: number) {
-  await db.delete(pendingRequests).where(eq(pendingRequests.id, id))
+/** Closes the user's request asked by this bot message, expired or not. */
+export async function deletePendingRequest(
+  db: Database['db'],
+  query: Pick<PendingRequest, 'telegramBotMessageId' | 'userId'>,
+) {
+  await db
+    .delete(pendingRequests)
+    .where(
+      and(
+        eq(pendingRequests.telegramBotMessageId, query.telegramBotMessageId),
+        eq(pendingRequests.userId, query.userId),
+      ),
+    )
 }

@@ -23,6 +23,18 @@ export function parseCurrency(word: string) {
   return CURRENCY_ALIASES[normalize(word)]
 }
 
+/**
+ * The one currency a reply names ('euros', 'em reais!'), or undefined when it names none or several.
+ * A reply with a number is an expense of its own ('café 5 euros'), not an answer.
+ */
+export function parseCurrencyReply(text: string) {
+  if (/\d/.test(text)) return undefined
+  const named = new Set(text.split(/[\s,.;:!?]+/).map(parseCurrency))
+  named.delete(undefined)
+  const [currency] = named
+  return named.size === 1 ? currency : undefined
+}
+
 // ponytail: a short list for the common cases; anything else goes to the LLM, which knows every category.
 const CATEGORY_KEYWORDS: Record<string, Category> = {
   almoco: 'food',

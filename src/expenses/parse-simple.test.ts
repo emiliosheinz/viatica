@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseCurrency, parseSimple } from './parse-simple.ts'
+import { parseCurrency, parseCurrencyReply, parseSimple } from './parse-simple.ts'
 
 describe('parseSimple', () => {
   it.each([
@@ -70,4 +70,22 @@ describe('parseCurrency', () => {
   it('returns undefined for a word that names no currency', () => {
     expect(parseCurrency('libras')).toBeUndefined()
   })
+})
+
+describe('parseCurrencyReply', () => {
+  it.each([
+    ['euros', 'EUR'],
+    ['Em reais!', 'BRL'],
+    ['dólares', 'USD'],
+    ['eur, euros', 'EUR'],
+  ])('reads %s as %s', (text, currency) => {
+    expect(parseCurrencyReply(text)).toBe(currency)
+  })
+
+  it.each(['pesos', 'ok', 'euros ou reais', 'café 5 euros', ''])(
+    'names no single currency in %j',
+    (text) => {
+      expect(parseCurrencyReply(text)).toBeUndefined()
+    },
+  )
 })
