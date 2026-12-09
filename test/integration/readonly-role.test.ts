@@ -77,6 +77,8 @@ describe('viatica_readonly', () => {
     await inRolledBackTransaction(async (tx) => {
       const tables = await tx`select tablename from pg_tables where schemaname = 'public'`
       expect(tables.length).toBeGreaterThan(0)
+      // PUBLIC can use the schema by default; take that away so only the role's own grant counts.
+      await tx`revoke usage on schema public from public`
       await tx`set local role viatica_readonly`
       const [role] = await tx`select current_user`
       expect(role?.current_user).toBe('viatica_readonly')
