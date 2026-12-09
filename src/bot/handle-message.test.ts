@@ -357,6 +357,27 @@ describe('SET_BUDGET', () => {
     expect(s.insertExpenses).not.toHaveBeenCalled()
   })
 
+  it('starts from the local month when it differs from the UTC one', async () => {
+    const s = setup({
+      classification: budgetOf({ amount: 15000, currency: null, month: null, year: null }),
+    })
+    // 2026-01-31 20:00 UTC is already February 1 in Asia/Tokyo.
+    await s.post({
+      update_id: 9,
+      message: {
+        message_id: 42,
+        date: 1_769_889_600,
+        chat: { id: -100123, type: 'supergroup' },
+        from: { id: 555, is_bot: false },
+        text: 'orçamento 15 mil',
+      },
+    })
+
+    expect(s.setBudget).toHaveBeenCalledWith(
+      expect.objectContaining({ effectiveFrom: '2026-02-01' }),
+    )
+  })
+
   it('accepts a budget stated in reais', async () => {
     const s = setup({
       classification: budgetOf({ amount: 9000, currency: 'BRL', month: null, year: null }),

@@ -60,6 +60,14 @@ describe('getBudgetForMonth', () => {
     expect((await getBudgetForMonth(db, '2026-12-01'))?.monthlyAmount).toBe('13000.00')
   })
 
+  it('orders by effective month, not by when the budget was set', async () => {
+    await setBudget(db, { amount: '15000.00', effectiveFrom: '2027-01-01', userId })
+    await setBudget(db, { amount: '10000.00', effectiveFrom: '2026-11-01', userId })
+
+    expect((await getBudgetForMonth(db, '2026-12-01'))?.monthlyAmount).toBe('10000.00')
+    expect((await getBudgetForMonth(db, '2027-03-01'))?.monthlyAmount).toBe('15000.00')
+  })
+
   it('returns null when no budget exists', async () => {
     expect(await getBudgetForMonth(db, '2026-12-01')).toBeNull()
   })
