@@ -1,6 +1,7 @@
 import { serve } from '@hono/node-server'
 import { createApp } from './app.ts'
 import { createDb } from './db/client.ts'
+import { claimUpdate, releaseUpdate } from './db/updates.ts'
 import { findUserByTelegramId } from './db/users.ts'
 import { parseEnv } from './env.ts'
 
@@ -10,6 +11,8 @@ const app = createApp({
   pingDb: database.ping,
   webhookSecret: env.TELEGRAM_WEBHOOK_SECRET,
   findUser: (telegramUserId) => findUserByTelegramId(database.db, telegramUserId),
+  claimUpdate: (updateId) => claimUpdate(database.db, updateId),
+  releaseUpdate: (updateId) => releaseUpdate(database.db, updateId),
   // ponytail: logs only until the add-expense flow (#14) handles messages.
   handleMessage: async ({ user, message }) => {
     console.log(

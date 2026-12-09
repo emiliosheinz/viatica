@@ -4,6 +4,8 @@ import { createApp } from './app.ts'
 const webhookDeps = {
   webhookSecret: 'webhook-secret',
   findUser: async () => undefined,
+  claimUpdate: async () => true,
+  releaseUpdate: async () => {},
   handleMessage: async () => {},
 }
 
@@ -56,10 +58,22 @@ describe('POST /telegram/webhook', () => {
       telegramUserId === 555 ? ana : undefined,
     )
     const handleMessage = vi.fn(async () => {})
+    // Behaves like the processed_updates table: each update id can be claimed once until released.
+    const claimed = new Set<number>()
+    const claimUpdate = vi.fn(async (updateId: number) => {
+      if (claimed.has(updateId)) return false
+      claimed.add(updateId)
+      return true
+    })
+    const releaseUpdate = vi.fn(async (updateId: number) => {
+      claimed.delete(updateId)
+    })
     const app = createApp({
       pingDb: async () => {},
       webhookSecret: 'webhook-secret',
       findUser,
+      claimUpdate,
+      releaseUpdate,
       handleMessage,
       ...overrides,
     })
@@ -72,7 +86,7 @@ describe('POST /telegram/webhook', () => {
         },
         body: typeof body === 'string' ? body : JSON.stringify(body),
       })
-    return { post, findUser, handleMessage }
+    return { post, findUser, claimUpdate, releaseUpdate, handleMessage }
   }
 
   it('hands an allowlisted group message to the handler and returns 200', async () => {
@@ -210,5 +224,132 @@ describe('POST /telegram/webhook', () => {
     expect(response.status).toBe(500)
     expect(error).toHaveBeenCalled()
     expect(handleMessage).not.toHaveBeenCalled()
+  })
+
+  describe('redeliveries', () => {
+    it('handles an update once when Telegram delivers it twice', async () => {
+      vi.spyOn(console, 'log').mockImplementation(() => {})
+      const { post, handleMessage } = setup()
+
+      const first = await post(update)
+      const second = await post(update)
+
+      expect(first.status).toBe(200)
+      expect(second.status).toBe(200)
+      expect(handleMessage).toHaveBeenCalledTimes(1)
+    })
+
+    it('returns 200 without handling an update that is already claimed', async () => {
+      vi.spyOn(console, 'log').mockImplementation(() => {})
+      const { post, handleMessage } = setup({ claimUpdate: async () => false })
+
+      const response = await post(update)
+
+      expect(response.status).toBe(200)
+      expect(handleMessage).not.toHaveBeenCalled()
+    })
+
+    it('handles a message and then its edit, which share the message id', async () => {
+      const { post, claimUpdate, handleMessage } = setup()
+
+      await post(update)
+      await post({ update_id: 10, edited_message: update.message })
+
+      expect(claimUpdate.mock.calls).toEqual([[9], [10]])
+      expect(handleMessage).toHaveBeenCalledTimes(2)
+      expect(handleMessage).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          message: expect.objectContaining({ kind: 'edited', messageId: 42 }),
+        }),
+      )
+    })
+
+    it('releases the claim and returns 500 when the handler throws, so the retry is handled', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      const { post, releaseUpdate, handleMessage } = setup()
+      handleMessage.mockRejectedValueOnce(new Error('boom'))
+
+      const failed = await post(update)
+      const retried = await post(update)
+
+      expect(failed.status).toBe(500)
+      expect(releaseUpdate).toHaveBeenCalledWith(9)
+      expect(retried.status).toBe(200)
+      expect(handleMessage).toHaveBeenCalledTimes(2)
+    })
+
+    it('still returns 500 and logs when releasing the claim fails', async () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const { post } = setup({
+        handleMessage: async () => {
+          throw new Error('boom')
+        },
+        releaseUpdate: async () => {
+          throw new Error('connection refused')
+        },
+      })
+
+      const response = await post(update)
+
+      expect(response.status).toBe(500)
+      expect(error).toHaveBeenCalledWith(
+        expect.stringContaining('release update 9'),
+        expect.any(Error),
+      )
+    })
+
+    it('returns 500 without handling or releasing when the claim fails', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      const { post, releaseUpdate, handleMessage } = setup({
+        claimUpdate: async () => {
+          throw new Error('connection refused')
+        },
+      })
+
+      const response = await post(update)
+
+      expect(response.status).toBe(500)
+      expect(handleMessage).not.toHaveBeenCalled()
+      expect(releaseUpdate).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      [
+        'from a sender who is not allowlisted',
+        { ...update.message, from: { id: 999, is_bot: false } },
+      ],
+      ['without text', { ...update.message, text: undefined }],
+      ['in a private chat', { ...update.message, chat: { id: 555, type: 'private' } }],
+    ])('does not claim a message %s', async (_, message) => {
+      vi.spyOn(console, 'log').mockImplementation(() => {})
+      const { post, claimUpdate } = setup()
+
+      const response = await post({ ...update, message })
+
+      expect(response.status).toBe(200)
+      expect(claimUpdate).not.toHaveBeenCalled()
+    })
+
+    it('does not claim a payload that is not a Telegram update', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      const { post, claimUpdate } = setup()
+
+      await post({ hello: 'world' })
+
+      expect(claimUpdate).not.toHaveBeenCalled()
+    })
+
+    it('does not claim an update when the user lookup fails', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      const { post, claimUpdate } = setup({
+        findUser: async () => {
+          throw new Error('connection refused')
+        },
+      })
+
+      await post(update)
+
+      expect(claimUpdate).not.toHaveBeenCalled()
+    })
   })
 })
