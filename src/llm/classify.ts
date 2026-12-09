@@ -15,21 +15,27 @@ export const INTENTS = [
   'NONE',
 ] as const
 
-const classificationSchema = z.object({
-  intent: z.enum(INTENTS),
-  items: z.array(
-    z.object({
-      amount: z.number().positive(),
-      currency: z
-        .string()
-        .regex(/^[A-Z]{3}$/)
-        .nullable(),
-      category: z.enum(CATEGORIES),
-      description: z.string(),
-      date: z.iso.date().nullable(),
-    }),
-  ),
-})
+const classificationSchema = z
+  .object({
+    intent: z.enum(INTENTS),
+    items: z.array(
+      z.object({
+        // Whole cents up to the simple parser's cap, so the amount stores exactly as numeric(14, 2).
+        amount: z.number().positive().max(999_999_999.99).multipleOf(0.01),
+        currency: z
+          .string()
+          .regex(/^[A-Z]{3}$/)
+          .nullable(),
+        category: z.enum(CATEGORIES),
+        description: z.string(),
+        date: z.iso.date().nullable(),
+      }),
+    ),
+  })
+  // A reply whose items contradict its intent is as wrong as an invalid one, so it goes to the fallback.
+  .refine(({ intent, items }) => (intent === 'ADD_EXPENSE') === items.length > 0, {
+    message: 'ADD_EXPENSE needs at least one item; other intents need none',
+  })
 
 export type Classification = z.infer<typeof classificationSchema>
 
@@ -54,7 +60,7 @@ Intents:
 - NONE: anything else.
 
 items is empty unless the intent is ADD_EXPENSE. For each item:
-- amount: the number spent, greater than zero.
+- amount: the number spent, greater than zero, with at most two decimals.
 - currency: the ISO 4217 code only when the message states it ('reais' is BRL, '€' is EUR). When no currency is stated, or only '$' which many currencies use, use null. Never guess it.
 - category: one of ${CATEGORIES.join(', ')}. Use other when in doubt.
 - description: a few words from the message describing the item, in the message's language.

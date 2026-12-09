@@ -118,6 +118,8 @@ describe('classify', () => {
     ['an unknown category', { ...twoExpenses.items[0], category: 'groceries' }],
     ['a zero amount', { ...twoExpenses.items[0], amount: 0 }],
     ['a negative amount', { ...twoExpenses.items[0], amount: -5 }],
+    ['an amount with fractions of a cent', { ...twoExpenses.items[0], amount: 12.345 }],
+    ['an amount above the cap', { ...twoExpenses.items[0], amount: 1_000_000_000 }],
     ['a currency that is not an ISO code', { ...twoExpenses.items[0], currency: 'reais' }],
     ['a date that is not YYYY-MM-DD', { ...twoExpenses.items[0], date: 'friday' }],
   ])('uses the fallback when the primary returns %s', async (_, item) => {
@@ -128,6 +130,17 @@ describe('classify', () => {
     })
 
     await expect(classify(input)).resolves.toEqual(twoExpenses)
+    expect(fallback.doGenerateCalls).toHaveLength(1)
+  })
+
+  it.each([
+    ['ADD_EXPENSE with no items', { intent: 'ADD_EXPENSE', items: [] }],
+    ['HELP with an item', { intent: 'HELP', items: twoExpenses.items.slice(0, 1) }],
+  ])('uses the fallback when the primary returns %s', async (_, output) => {
+    const fallback = answering(help)
+    const { classify } = createClassifier({ primary: answering(output), fallback })
+
+    await expect(classify(input)).resolves.toEqual(help)
     expect(fallback.doGenerateCalls).toHaveLength(1)
   })
 
