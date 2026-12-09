@@ -34,8 +34,8 @@ export function createHandleMessage(deps: Deps) {
     const stored = await deps.findExpensesByMessage(message.messageId)
     if (stored.length > 0) {
       await confirmExpenses(deps, message, stored)
-      // A reply that completed an expense may have crashed before closing its question.
-      if (message.replyToMessageId !== undefined) {
+      // An answer that completed an expense may have crashed before closing its question.
+      if (message.replyToMessageId !== undefined && parseCurrencyReply(message.text)) {
         await deps.deletePendingRequest({
           telegramBotMessageId: message.replyToMessageId,
           userId: user.id,

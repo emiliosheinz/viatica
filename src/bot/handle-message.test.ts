@@ -471,6 +471,14 @@ describe('answering the currency question', () => {
     })
   })
 
+  it('keeps the question open on a redelivered reply that was an expense of its own', async () => {
+    const s = setup({ pending: question, existing: [storedRow(1, 700)] })
+
+    await s.post(answer('paguei 5 euros'))
+
+    expect(s.deletePendingRequest).not.toHaveBeenCalled()
+  })
+
   it('keeps the question open when the classifier fails', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const s = setup({ pending: question, classifyError: new Error('both models failed') })
