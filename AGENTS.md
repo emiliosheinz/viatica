@@ -76,6 +76,58 @@ drizzle/            generated SQL migrations (commit them, never edit applied on
 - E2E: black-box HTTP against the prod image. Can also target a deployed URL:
   `E2E_BASE_URL=https://<app> pnpm test:e2e`.
 
+## Operations
+
+### Go-live checklist
+
+Manual steps, in order, for a first deploy or a new bot. Secrets go in the Railway dashboard, never in
+`.railway/railway.ts` (it marks them `preserve()`).
+
+1. **Create the bot.** In @BotFather: `/newbot`, keep the token. Then `/setprivacy` -> the bot ->
+   `Disable`, **before** adding it to the group. Privacy changes do not reach groups the bot is already
+   in; if it was added first, remove it and add it again.
+2. **Add the bot to the group.** Check privacy is off: @BotFather `/mybots` -> the bot -> Bot Settings ->
+   Group Privacy shows "disabled".
+3. **Set the Railway variables** on the `viatica` service:
+   - `TELEGRAM_BOT_TOKEN`: the BotFather token.
+   - `TELEGRAM_WEBHOOK_SECRET`: `openssl rand -hex 32`.
+   - `ANTHROPIC_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY`.
+   `DATABASE_URL` comes from the Postgres service; `viatica-cron` needs only that.
+4. **Guard AI billing** (owner-side). The Anthropic key draws on the Max plan credits with **auto-reload
+   off**, so exhausted credits stop the API instead of charging; check it under the console's billing
+   settings. The Gemini key stays on the free tier (no billing account linked).
+5. **Register the webhook** once the service is deployed and has a public domain (Railway -> `viatica` ->
+   Settings -> Networking -> Generate Domain):
+
+   ```sh
+   curl -sS "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/setWebhook" \
+     -H 'content-type: application/json' \
+     -d '{"url": "https://<domain>/telegram/webhook", "secret_token": "'"$TELEGRAM_WEBHOOK_SECRET"'", "allowed_updates": ["message", "edited_message"]}'
+   curl -sS "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/getWebhookInfo"
+   ```
+
+   `getWebhookInfo` must show the Railway URL, `allowed_updates` `["message","edited_message"]` and no
+   `last_error_message`.
+6. **Seed the users.** Each person posts one message in the group. The app logs
+   `webhook: ignored message from telegram_user_id <id>` for each unknown sender; read the ids from the
+   Railway logs, then run `railway connect postgres` and:
+
+   ```sql
+   INSERT INTO users (telegram_user_id, name)
+   VALUES (<id>, '<name>'), (<id>, '<name>')
+   ON CONFLICT (telegram_user_id) DO NOTHING;
+   ```
+
+7. **Enable the read-only login** (the role itself comes from the migrations):
+
+   ```sql
+   ALTER ROLE viatica_readonly LOGIN PASSWORD '<password>';
+   ```
+
+**Done when:** a message from each seeded person is logged as an expense and gets a confirmation, a
+message from any other account is logged as ignored, plain group messages (not commands or replies to
+the bot) reach the webhook, and Anthropic shows no auto-reload.
+
 ## Delivery
 
 - Branch from `main`, open a PR. `Pull request checks` runs Lint and format, Type check, Unit
