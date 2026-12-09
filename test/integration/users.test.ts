@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { createDb } from '../../src/db/client.ts'
 import { runMigrations } from '../../src/db/migrate.ts'
 import { users } from '../../src/db/schema.ts'
+import { findUserByTelegramId } from '../../src/db/users.ts'
 import { parseEnv } from '../../src/env.ts'
 
 const { DATABASE_URL } = parseEnv(process.env)
@@ -159,5 +160,31 @@ describe('users table', () => {
 
     expect(rows).toEqual([{ telegramUserId: 5_000_000_000 }])
     expect(typeof rows[0]?.telegramUserId).toBe('number')
+  })
+})
+
+describe('findUserByTelegramId', () => {
+  it('returns the id and name of a known user', async () => {
+    const [inserted] = await db
+      .insert(users)
+      .values({ telegramUserId: 9_000_000_001, name: 'Ana' })
+      .returning({ id: users.id })
+
+    expect(await findUserByTelegramId(db, 9_000_000_001)).toEqual({ id: inserted?.id, name: 'Ana' })
+  })
+
+  it('returns undefined for a Telegram id no user has', async () => {
+    await db.insert(users).values({ telegramUserId: 9_000_000_001, name: 'Ana' })
+
+    expect(await findUserByTelegramId(db, 9_000_000_002)).toBeUndefined()
+  })
+
+  it('finds a user whose Telegram id is above 2^32', async () => {
+    const [inserted] = await db
+      .insert(users)
+      .values({ telegramUserId: 5_000_000_000, name: 'Bia' })
+      .returning({ id: users.id })
+
+    expect(await findUserByTelegramId(db, 5_000_000_000)).toEqual({ id: inserted?.id, name: 'Bia' })
   })
 })
