@@ -31,10 +31,25 @@ const classificationSchema = z
         date: z.iso.date().nullable(),
       }),
     ),
+    // Optional so replies for other intents may leave it out.
+    budget: z
+      .object({
+        amount: z.number().positive().max(999_999_999.99).multipleOf(0.01),
+        currency: z
+          .string()
+          .regex(/^[A-Z]{3}$/)
+          .nullable(),
+        month: z.number().int().min(1).max(12).nullable(),
+        year: z.number().int().min(2000).max(2100).nullable(),
+      })
+      .nullish(),
   })
   // A reply whose items contradict its intent is as wrong as an invalid one, so it goes to the fallback.
   .refine(({ intent, items }) => (intent === 'ADD_EXPENSE') === items.length > 0, {
     message: 'ADD_EXPENSE needs at least one item; other intents need none',
+  })
+  .refine(({ intent, budget }) => (intent === 'SET_BUDGET') === (budget != null), {
+    message: 'SET_BUDGET needs a budget; other intents need none',
   })
 
 export type Classification = z.infer<typeof classificationSchema>
@@ -64,7 +79,13 @@ items is empty unless the intent is ADD_EXPENSE. For each item:
 - currency: the ISO 4217 code only when the message states it ('reais' is BRL, '€' is EUR). When no currency is stated, or only '$' which many currencies use, use null. Never guess it.
 - category: one of ${CATEGORIES.join(', ')}. Use other when in doubt.
 - description: a few words from the message describing the item, in the message's language.
-- date: YYYY-MM-DD when the message names a day ('yesterday', 'on friday', 'March 3'), counted from Today. A bare weekday means its most recent occurrence, today included. null when the message names no day, which means now.`
+- date: YYYY-MM-DD when the message names a day ('yesterday', 'on friday', 'March 3'), counted from Today. A bare weekday means its most recent occurrence, today included. null when the message names no day, which means now.
+
+budget is null unless the intent is SET_BUDGET. Then:
+- amount: the monthly amount ('15 mil' is 15000), greater than zero, with at most two decimals.
+- currency: the ISO 4217 code only when the message states it, else null.
+- month: 1 to 12 when the message names the month the budget starts ('from January on' is 1), else null.
+- year: only when the message states the year, else null. Never infer it.`
 
 /**
  * Classifies a message and extracts its expense items. Tries the primary model, then the fallback once

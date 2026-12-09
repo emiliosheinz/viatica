@@ -1,14 +1,17 @@
+import { BUDGET_NOT_IN_REAIS, budgetSetReply, budgetStart } from '../budget/budgets.ts'
 import { addExpenses, confirmExpenses, type ExpenseItem } from '../expenses/add-expenses.ts'
 import { parseSimple } from '../expenses/parse-simple.ts'
 import { HELP } from '../expenses/replies.ts'
 import type { Classification } from '../llm/classify.ts'
 import type { TelegramMessage } from '../telegram/update.ts'
+import { localDay } from '../time/timezone.ts'
 
 type AddExpensesDeps = Parameters<typeof addExpenses>[0]
 
 type Deps = AddExpensesDeps & {
   classify: (input: { text: string; now: Date; timezone: string }) => Promise<Classification>
   getTimezone: () => Promise<string>
+  setBudget: (input: { amount: string; effectiveFrom: string; userId: number }) => Promise<void>
 }
 
 /**
@@ -51,6 +54,10 @@ export function createHandleMessage(deps: Deps) {
       })
       return
     }
+    if (classification.intent === 'SET_BUDGET' && classification.budget) {
+      await setBudget(deps, { userId: user.id, message, timezone, budget: classification.budget })
+      return
+    }
     if (classification.intent !== 'ADD_EXPENSE' || classification.items.length === 0) return
     await addExpenses(deps, {
       userId: user.id,
@@ -59,4 +66,28 @@ export function createHandleMessage(deps: Deps) {
       timezone,
     })
   }
+}
+
+/** Saves a BRL budget from the month the message names (see budgetStart) and confirms it. */
+async function setBudget(
+  deps: Deps,
+  input: {
+    userId: number
+    message: TelegramMessage
+    timezone: string
+    budget: NonNullable<Classification['budget']>
+  },
+) {
+  const { userId, message, timezone, budget } = input
+  const reply = (text: string) =>
+    deps.sendMessage({ chatId: message.chatId, text, replyToMessageId: message.messageId })
+  // A budget with no currency is in reais, the couple's base currency.
+  if (budget.currency !== null && budget.currency !== 'BRL') {
+    await reply(BUDGET_NOT_IN_REAIS)
+    return
+  }
+  const amount = budget.amount.toFixed(2)
+  const effectiveFrom = budgetStart(localDay(message.sentAt, timezone), budget.month, budget.year)
+  await deps.setBudget({ amount, effectiveFrom, userId })
+  await reply(budgetSetReply(amount, effectiveFrom))
 }
