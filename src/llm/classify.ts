@@ -35,10 +35,31 @@ const classificationSchema = z
         periodVague: z.boolean().nullish(),
       }),
     ),
+    // Optional so replies for other intents may leave it out. Checked against the runtime's IANA list
+    // by the handler, which answers an unknown name instead of retrying the fallback model.
+    timezone: z.string().trim().min(1).nullish(),
+    // Optional so replies for other intents may leave it out.
+    budget: z
+      .object({
+        amount: z.number().positive().max(999_999_999.99).multipleOf(0.01),
+        currency: z
+          .string()
+          .regex(/^[A-Z]{3}$/)
+          .nullable(),
+        month: z.number().int().min(1).max(12).nullable(),
+        year: z.number().int().min(2000).max(2100).nullable(),
+      })
+      .nullish(),
   })
   // A reply whose items contradict its intent is as wrong as an invalid one, so it goes to the fallback.
   .refine(({ intent, items }) => (intent === 'ADD_EXPENSE') === items.length > 0, {
     message: 'ADD_EXPENSE needs at least one item; other intents need none',
+  })
+  .refine(({ intent, timezone }) => (intent === 'SET_TIMEZONE') === (timezone != null), {
+    message: 'SET_TIMEZONE needs a timezone; other intents need none',
+  })
+  .refine(({ intent, budget }) => (intent === 'SET_BUDGET') === (budget != null), {
+    message: 'SET_BUDGET needs a budget; other intents need none',
   })
 
 export type Classification = z.infer<typeof classificationSchema>
@@ -70,7 +91,15 @@ items is empty unless the intent is ADD_EXPENSE. For each item:
 - description: a few words from the message describing the item, in the message's language.
 - date: YYYY-MM-DD when the message names the day the money was spent ('yesterday', 'on friday', 'March 3'), counted from Today. A bare weekday means its most recent occurrence, today included. null when the message names no such day, which means now. Days of a stay or a flight are not this date.
 - usageStart, usageEnd: YYYY-MM-DD days the expense is used, only when the message gives them. A stay (hotel, Airbnb, hostel) has usageStart = check-in and usageEnd = check-out. A flight, round trips included, has usageStart = usageEnd = the outbound day. Dates are day/month ('20/04' is April 20); without a year, usageStart is the occurrence closest to Today and usageEnd the first occurrence on or after usageStart, so '28/12 to 05/01' crosses into the next year. null when the message gives no usage days.
-- periodVague: true only when the message hints at a usage period without giving its days ('Airbnb in April', 'hotel next week'); otherwise false.`
+- periodVague: true only when the message hints at a usage period without giving its days ('Airbnb in April', 'hotel next week'); otherwise false.
+
+timezone is null unless the intent is SET_TIMEZONE. Then it is the IANA name for the place or zone the message gives ('Lisbon' is Europe/Lisbon, 'Bogotá' is America/Bogota). For a country with several zones, use the zone of its capital.
+
+budget is null unless the intent is SET_BUDGET. Then:
+- amount: the monthly amount ('15 mil' is 15000), greater than zero, with at most two decimals.
+- currency: the ISO 4217 code only when the message states it, else null.
+- month: 1 to 12 when the message names the month the budget starts ('from January on' is 1), else null.
+- year: only when the message states the year, else null. Never infer it.`
 
 /**
  * Classifies a message and extracts its expense items. Tries the primary model, then the fallback once

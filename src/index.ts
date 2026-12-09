@@ -3,10 +3,16 @@ import { createGoogleGenerativeAI } from '@ai-sdk/google'
 import { serve } from '@hono/node-server'
 import { createApp } from './app.ts'
 import { createHandleMessage } from './bot/handle-message.ts'
+import { setBudget } from './db/budgets.ts'
 import { createDb } from './db/client.ts'
 import { findRate, saveRates } from './db/exchange-rates.ts'
 import { findExpensesByMessage, insertExpenses, setBotMessageId } from './db/expenses.ts'
-import { getTimezone } from './db/settings.ts'
+import {
+  createPendingRequest,
+  deletePendingRequest,
+  findPendingRequest,
+} from './db/pending-requests.ts'
+import { getTimezone, setTimezone } from './db/settings.ts'
 import { claimUpdate, releaseUpdate } from './db/updates.ts'
 import { findUserByTelegramId } from './db/users.ts'
 import { parseEnv } from './env.ts'
@@ -29,6 +35,11 @@ const { classify } = createClassifier({
 const handleMessage = createHandleMessage({
   classify,
   getTimezone: () => getTimezone(db),
+  setTimezone: (timezone, userId) => setTimezone(db, timezone, userId),
+  setBudget: (input) => setBudget(db, input),
+  createPendingRequest: (row) => createPendingRequest(db, row),
+  findPendingRequest: (query) => findPendingRequest(db, query),
+  deletePendingRequest: (id) => deletePendingRequest(db, id),
   sendMessage: telegram.sendMessage,
   convert: (amount, currency, day) =>
     convertToBrl(
