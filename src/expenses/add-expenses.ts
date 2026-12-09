@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import type { NewExpense, StoredExpense } from '../db/expenses.ts'
 import type { Conversion } from '../fx/convert.ts'
 import { rateDay } from '../fx/convert.ts'
@@ -13,6 +14,48 @@ export type ExpenseItem = {
   description: string
   /** 'YYYY-MM-DD' the expense was made on; null means the message was sent that day. */
   date: string | null
+  /** First local day the expense is used ('YYYY-MM-DD'): a stay's check-in, a flight's outbound day. */
+  usageStart?: string | null
+  /** Last usage day; a stay's check-out. Missing means the same day as usageStart. */
+  usageEnd?: string | null
+  /** The message hints at a period without giving its days ('Airbnb April'). */
+  periodVague?: boolean | null
+}
+
+const usagePeriodSchema = z
+  .object({ usageStart: z.iso.date(), usageEnd: z.iso.date() })
+  .refine(({ usageStart, usageEnd }) => usageEnd >= usageStart, {
+    message: 'usageEnd must not be before usageStart',
+  })
+
+// ponytail: a stay crossing New Year rarely runs longer than this; longer ones fall back to the purchase day.
+const MAX_YEAR_CROSSING_DAYS = 92
+
+/**
+ * The usage period the item states, or null when it states none, a vague one or an invalid one (an end
+ * before the start); the caller then uses the purchase day. An end that only lands before the start
+ * because a yearless date was put in the wrong year ('28/12 to 05/01') moves to the next year.
+ */
+export function statedUsage(item: ExpenseItem) {
+  // ponytail: a vague period falls back to the purchase day until #27 asks for the dates.
+  if (item.periodVague || !item.usageStart) return null
+  const usageStart = item.usageStart
+  let usageEnd = item.usageEnd ?? usageStart
+  if (usageEnd < usageStart) {
+    const nextYearEnd = `${Number(usageEnd.slice(0, 4)) + 1}${usageEnd.slice(4)}`
+    if (
+      nextYearEnd >= usageStart &&
+      daysBetween(usageStart, nextYearEnd) <= MAX_YEAR_CROSSING_DAYS
+    ) {
+      usageEnd = nextYearEnd
+    }
+  }
+  const parsed = usagePeriodSchema.safeParse({ usageStart, usageEnd })
+  return parsed.success ? parsed.data : null
+}
+
+function daysBetween(from: string, to: string) {
+  return (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000
 }
 
 type ConfirmDeps = {
@@ -73,7 +116,8 @@ export async function addExpenses(
     const conversion = await deps.convert(item.amount, currency, rateDay(purchasedAt))
     // A stated date is already the group's local day; deriving it from the noon-UTC stamp would land
     // on the next day in zones at UTC+12 or later.
-    const usageDay = item.date ?? localDay(purchasedAt, timezone)
+    const purchaseDay = item.date ?? localDay(purchasedAt, timezone)
+    const usage = statedUsage(item) ?? { usageStart: purchaseDay, usageEnd: purchaseDay }
     rows.push({
       userId,
       originalAmount: item.amount.toFixed(2),
@@ -84,8 +128,7 @@ export async function addExpenses(
       category: item.category,
       description: item.description,
       purchasedAt,
-      usageStart: usageDay,
-      usageEnd: usageDay,
+      ...usage,
       telegramUserMessageId: message.messageId,
       itemIndex,
     })

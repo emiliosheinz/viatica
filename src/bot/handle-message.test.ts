@@ -412,6 +412,36 @@ describe('createHandleMessage', () => {
   })
 })
 
+describe('ADD_EXPENSE usage periods', () => {
+  const classified = (item: Partial<Classification['items'][number]>): Classification => ({
+    intent: 'ADD_EXPENSE',
+    items: [{ ...lunchItem, currency: 'BRL', ...item }],
+  })
+
+  it.each([
+    [
+      'a stay',
+      'Airbnb 20/04 to 20/05 3000 reais',
+      { category: 'lodging' as const, usageStart: '2026-04-20', usageEnd: '2026-05-20' },
+      ['2026-04-20', '2026-05-20'],
+    ],
+    [
+      'a round-trip flight',
+      'flight to Lisbon on 10/05, back 30/05, 4000 reais',
+      { category: 'transport' as const, usageStart: '2026-05-10', usageEnd: '2026-05-10' },
+      ['2026-05-10', '2026-05-10'],
+    ],
+    // The update is sent 2025-12-06 in Asia/Tokyo, the fake group timezone.
+    ['no period', 'lunch 50 reais downtown', {}, ['2025-12-06', '2025-12-06']],
+  ])('stores the usage period of %s', async (_case, text, item, [usageStart, usageEnd]) => {
+    const s = setup({ classification: classified(item) })
+
+    await s.post(updateWith(text))
+
+    expect(s.inserted[0]?.[0]).toMatchObject({ usageStart, usageEnd })
+  })
+})
+
 describe('SET_TIMEZONE', () => {
   const setTo = (timezone: string): Classification => ({
     intent: 'SET_TIMEZONE',

@@ -154,6 +154,52 @@ describe('classify', () => {
   })
 })
 
+describe('classify usage periods', () => {
+  const stay: Classification = {
+    intent: 'ADD_EXPENSE',
+    items: [
+      {
+        amount: 3000,
+        currency: 'BRL',
+        category: 'lodging',
+        description: 'Airbnb',
+        date: null,
+        usageStart: '2026-04-20',
+        usageEnd: '2026-05-20',
+        periodVague: false,
+      },
+    ],
+  }
+
+  it('returns the usage period the model extracted', async () => {
+    const { classify } = createClassifier({ primary: answering(stay), fallback: answering(help) })
+
+    await expect(classify(input)).resolves.toEqual(stay)
+  })
+
+  it('uses the fallback when a usage day is not YYYY-MM-DD', async () => {
+    const fallback = answering(help)
+    const bad = { ...stay, items: [{ ...stay.items[0], usageStart: '20/04' }] }
+    const { classify } = createClassifier({ primary: answering(bad), fallback })
+
+    await expect(classify(input)).resolves.toEqual(help)
+  })
+
+  it('asks the model for stays, flights and vague periods', async () => {
+    const primary = answering(help)
+    const { classify } = createClassifier({ primary, fallback: answering(help) })
+
+    await classify(input)
+
+    const call = JSON.stringify(primary.doGenerateCalls[0])
+    expect(call).toContain('usageStart = check-in and usageEnd = check-out')
+    expect(call).toContain('usageStart = usageEnd = the outbound day')
+    expect(call).toContain('periodVague')
+    expect(call).toContain('null when the message gives no usage days')
+    expect(call).toContain('usageEnd the first occurrence on or after usageStart')
+  })
+})
+
 describe('classify SET_TIMEZONE', () => {
   const setTimezone: Classification = {
     intent: 'SET_TIMEZONE',
