@@ -15,8 +15,16 @@ describe('sendMessage timeout', () => {
   it('rejects with the request-failed error when fetch hangs for 5 seconds', async () => {
     const client = createTelegramClient({ token, fetch: hangingFetch })
     const result = client.sendMessage({ chatId: 1, text: 'oi' })
+    let settled = false
+    result
+      .catch(() => {})
+      .finally(() => {
+        settled = true
+      })
     const assertion = expect(result).rejects.toThrow('Telegram sendMessage request failed')
-    await vi.advanceTimersByTimeAsync(5000)
+    await vi.advanceTimersByTimeAsync(4999)
+    expect(settled).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
     await assertion
   })
 

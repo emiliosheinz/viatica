@@ -6,12 +6,12 @@ export type NewExpense = Omit<typeof expenses.$inferInsert, 'telegramBotMessageI
 export type StoredExpense = typeof expenses.$inferSelect
 
 /**
- * Stores every item of a message in one transaction, so a failing row leaves nothing behind.
+ * Stores every item of a message in one statement, so a failing row leaves nothing behind.
  * Items whose (message, item index) already exist are skipped; the result holds only new rows.
  */
 export async function insertExpenses(db: Database['db'], rows: NewExpense[]) {
   if (rows.length === 0) return []
-  return db.transaction((tx) => tx.insert(expenses).values(rows).onConflictDoNothing().returning())
+  return db.insert(expenses).values(rows).onConflictDoNothing().returning()
 }
 
 /** All stored rows of a user message, replied to or not. */

@@ -73,12 +73,14 @@ describe('insertExpenses', () => {
   it('leaves the stored rows untouched and inserts nothing when the same message is inserted again', async () => {
     await insertExpenses(db, [expense(m3, 0)])
 
+    const before = await findExpensesByMessage(db, m3)
     const again = await insertExpenses(db, [expense(m3, 0, { description: 'dinner' })])
 
     expect(again).toEqual([])
     const stored = await findExpensesByMessage(db, m3)
     expect(stored).toHaveLength(1)
     expect(stored[0]?.description).toBe('lunch')
+    expect(stored).toEqual(before)
   })
 
   it('stores numeric amounts that compare equal numerically', async () => {
