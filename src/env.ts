@@ -9,6 +9,8 @@ const envSchema = z.object({
     .string()
     .trim()
     .regex(/^[A-Za-z0-9_-]{1,256}$/, '1-256 characters of A-Z, a-z, 0-9, _ and -'),
+  ANTHROPIC_API_KEY: z.string().trim().min(1),
+  GOOGLE_GENERATIVE_AI_API_KEY: z.string().trim().min(1),
 })
 
 export type Env = z.infer<typeof envSchema>

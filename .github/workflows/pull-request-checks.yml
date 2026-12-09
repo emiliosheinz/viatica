@@ -69,6 +69,8 @@ jobs:
       DATABASE_URL: postgres://viatica:viatica@localhost:5432/viatica
       TELEGRAM_BOT_TOKEN: dummy-telegram-token
       TELEGRAM_WEBHOOK_SECRET: dummy-webhook-secret
+      ANTHROPIC_API_KEY: dummy-anthropic-key
+      GOOGLE_GENERATIVE_AI_API_KEY: dummy-gemini-key
     steps:
       - name: Check out code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

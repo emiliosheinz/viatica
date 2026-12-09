@@ -23,6 +23,8 @@ services:
       DATABASE_URL: postgres://viatica:viatica@db:5432/viatica
       TELEGRAM_BOT_TOKEN: dummy-telegram-token
       TELEGRAM_WEBHOOK_SECRET: dummy-webhook-secret
+      ANTHROPIC_API_KEY: dummy-anthropic-key
+      GOOGLE_GENERATIVE_AI_API_KEY: dummy-gemini-key
     ports:
       - "3000:3000"
     volumes:
@@ -43,6 +45,8 @@ services:
       DATABASE_URL: postgres://viatica:viatica@db:5432/viatica
       TELEGRAM_BOT_TOKEN: dummy-telegram-token
       TELEGRAM_WEBHOOK_SECRET: dummy-webhook-secret
+      ANTHROPIC_API_KEY: dummy-anthropic-key
+      GOOGLE_GENERATIVE_AI_API_KEY: dummy-gemini-key
     ports:
       - "3001:3000"
     command: sh -c 'node src/db/migrate.ts && exec node src/index.ts'

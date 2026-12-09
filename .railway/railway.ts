@@ -9,11 +9,13 @@ export default defineRailway(() => {
     preDeploy: 'node src/db/migrate.ts',
     healthcheck: '/health',
     healthcheckTimeout: 60,
-    // Telegram secrets are set in the Railway dashboard; preserve() keeps them out of this file.
+    // Secrets are set in the Railway dashboard; preserve() keeps them out of this file.
     env: {
       DATABASE_URL: db.env.DATABASE_URL,
       TELEGRAM_BOT_TOKEN: preserve(),
       TELEGRAM_WEBHOOK_SECRET: preserve(),
+      ANTHROPIC_API_KEY: preserve(),
+      GOOGLE_GENERATIVE_AI_API_KEY: preserve(),
     },
   })
 
