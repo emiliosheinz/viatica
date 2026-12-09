@@ -15,10 +15,19 @@ const envSchema = z.object({
 
 export type Env = z.infer<typeof envSchema>
 
-/** Parses and validates process env. Throws naming every invalid variable. */
-export function parseEnv(source: Record<string, string | undefined>): Env {
-  const result = envSchema.safeParse(source)
+function parse<T>(schema: z.ZodType<T>, source: Record<string, string | undefined>): T {
+  const result = schema.safeParse(source)
   if (result.success) return result.data
   const issues = result.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`)
   throw new Error(`Invalid environment:\n  ${issues.join('\n  ')}`)
+}
+
+/** Parses and validates process env. Throws naming every invalid variable. */
+export function parseEnv(source: Record<string, string | undefined>): Env {
+  return parse(envSchema, source)
+}
+
+/** Parses only DATABASE_URL, for jobs that run without the bot's secrets. */
+export function parseDatabaseEnv(source: Record<string, string | undefined>) {
+  return parse(envSchema.pick({ DATABASE_URL: true }), source)
 }
