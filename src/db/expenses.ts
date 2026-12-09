@@ -1,6 +1,6 @@
-import { eq, inArray } from 'drizzle-orm'
+import { and, eq, gte, inArray, isNull, lte } from 'drizzle-orm'
 import type { Database } from './client.ts'
-import { expenses } from './schema.ts'
+import { expenses, users } from './schema.ts'
 
 export type NewExpense = Omit<typeof expenses.$inferInsert, 'telegramBotMessageId'>
 export type StoredExpense = typeof expenses.$inferSelect
@@ -26,4 +26,33 @@ export async function setBotMessageId(db: Database['db'], ids: number[], botMess
     .update(expenses)
     .set({ telegramBotMessageId: botMessageId })
     .where(inArray(expenses.id, ids))
+}
+
+/**
+ * Live rows (deleted_at is null), converted or pending, whose usage overlaps monthStart..monthEnd
+ * ('YYYY-MM-DD', inclusive), with the author's name.
+ */
+export async function findMonthExpensesWithAuthor(
+  db: Database['db'],
+  monthStart: string,
+  monthEnd: string,
+) {
+  return db
+    .select({
+      userName: users.name,
+      category: expenses.category,
+      baseAmount: expenses.baseAmount,
+      usageStart: expenses.usageStart,
+      usageEnd: expenses.usageEnd,
+      conversionStatus: expenses.conversionStatus,
+    })
+    .from(expenses)
+    .innerJoin(users, eq(users.id, expenses.userId))
+    .where(
+      and(
+        isNull(expenses.deletedAt),
+        lte(expenses.usageStart, monthEnd),
+        gte(expenses.usageEnd, monthStart),
+      ),
+    )
 }

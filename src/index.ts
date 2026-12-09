@@ -6,7 +6,12 @@ import { createHandleMessage } from './bot/handle-message.ts'
 import { setBudget } from './db/budgets.ts'
 import { createDb } from './db/client.ts'
 import { findRate, saveRates } from './db/exchange-rates.ts'
-import { findExpensesByMessage, insertExpenses, setBotMessageId } from './db/expenses.ts'
+import {
+  findExpensesByMessage,
+  findMonthExpensesWithAuthor,
+  insertExpenses,
+  setBotMessageId,
+} from './db/expenses.ts'
 import {
   createPendingRequest,
   deletePendingRequest,
@@ -16,6 +21,7 @@ import { getTimezone, setTimezone } from './db/settings.ts'
 import { claimUpdate, releaseUpdate } from './db/updates.ts'
 import { findUserByTelegramId } from './db/users.ts'
 import { parseEnv } from './env.ts'
+import { getMonthSummary } from './expenses/summary.ts'
 import { convertToBrl } from './fx/convert.ts'
 import { fetchRates } from './fx/frankfurter.ts'
 import { createClassifier } from './llm/classify.ts'
@@ -37,6 +43,14 @@ const handleMessage = createHandleMessage({
   getTimezone: () => getTimezone(db),
   setTimezone: (timezone, userId) => setTimezone(db, timezone, userId),
   setBudget: (input) => setBudget(db, input),
+  getMonthSummary: () =>
+    getMonthSummary(
+      {
+        getTimezone: () => getTimezone(db),
+        findMonthExpensesWithAuthor: (start, end) => findMonthExpensesWithAuthor(db, start, end),
+      },
+      new Date(),
+    ),
   createPendingRequest: (row) => createPendingRequest(db, row),
   findPendingRequest: (query) => findPendingRequest(db, query),
   deletePendingRequest: (id) => deletePendingRequest(db, id),
