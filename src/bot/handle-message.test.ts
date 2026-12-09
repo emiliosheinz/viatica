@@ -260,6 +260,8 @@ describe('createHandleMessage', () => {
 
     expect(response.status).toBe(200)
     expect(s.releaseUpdate).not.toHaveBeenCalled()
+    expect(s.insertExpenses).not.toHaveBeenCalled()
+    expect(s.sendMessage).not.toHaveBeenCalled()
     expect(error).toHaveBeenCalled()
     expect(JSON.stringify(error.mock.calls)).not.toContain('secret lunch words')
   })
