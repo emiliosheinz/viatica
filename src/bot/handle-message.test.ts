@@ -417,6 +417,14 @@ describe('answering the currency question', () => {
     expect(s.sendMessage.mock.calls[0]?.[0].text).toContain('Registrado: 30,00 EUR')
   })
 
+  it('completes the expense with a bare ISO code', async () => {
+    const s = setup({ pending: question, classification: original })
+
+    await s.post(answer('ARS'))
+
+    expect(s.inserted[0]?.[0]).toMatchObject({ originalAmount: '30.00', originalCurrency: 'ARS' })
+  })
+
   it('treats a reply at or after expiry as a new message', async () => {
     const s = setup({ pending: question, classification: { intent: 'NONE', items: [] } })
 

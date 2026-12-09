@@ -78,11 +78,14 @@ describe('parseCurrencyReply', () => {
     ['Em reais!', 'BRL'],
     ['dólares', 'USD'],
     ['eur, euros', 'EUR'],
+    ['ARS', 'ARS'],
+    ['em COP', 'COP'],
+    ['usd', 'USD'],
   ])('reads %s as %s', (text, currency) => {
     expect(parseCurrencyReply(text)).toBe(currency)
   })
 
-  it.each(['pesos', 'ok', 'euros ou reais', 'café 5 euros', ''])(
+  it.each(['pesos', 'ok', 'euros ou reais', 'café 5 euros', '', 'top', 'XYZ', 'ARS ou EUR'])(
     'names no single currency in %j',
     (text) => {
       expect(parseCurrencyReply(text)).toBeUndefined()

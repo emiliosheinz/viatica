@@ -23,16 +23,25 @@ export function parseCurrency(word: string) {
   return CURRENCY_ALIASES[normalize(word)]
 }
 
+const ISO_CURRENCIES = new Set(Intl.supportedValuesOf('currency'))
+
 /**
- * The one currency a reply names ('euros', 'em reais!'), or undefined when it names none or several.
- * A reply with a number is an expense of its own ('café 5 euros'), not an answer.
+ * The one currency a reply names ('euros', 'em reais!', 'ARS'), or undefined when it names none or
+ * several. A reply with a number is an expense of its own ('café 5 euros'), not an answer.
  */
 export function parseCurrencyReply(text: string) {
   if (/\d/.test(text)) return undefined
-  const named = new Set(text.split(/[\s,.;:!?]+/).map(parseCurrency))
+  const named = new Set<string | undefined>(text.split(/[\s,.;:!?]+/).map(parseCurrencyWord))
   named.delete(undefined)
   const [currency] = named
   return named.size === 1 ? currency : undefined
+}
+
+// Uppercase only: lowercase words like 'top' or 'all' are also ISO codes.
+function parseCurrencyWord(word: string) {
+  return (
+    parseCurrency(word) ?? (/^[A-Z]{3}$/.test(word) && ISO_CURRENCIES.has(word) ? word : undefined)
+  )
 }
 
 // ponytail: a short list for the common cases; anything else goes to the LLM, which knows every category.
