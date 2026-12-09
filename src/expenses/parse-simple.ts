@@ -44,6 +44,66 @@ function parseCurrencyWord(word: string) {
   )
 }
 
+const DATE = /(?<!\d)(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?(?!\d)/g
+const DATE_SEPARATOR = /^\s*(?:a|ate|to|-|–)\s*$/
+
+/** The 'YYYY-MM-DD' of a calendar day, or undefined when the day does not exist (31/02). */
+function isoDay(year: number, month: number, day: number) {
+  const time = Date.UTC(year, month - 1, day)
+  const iso = new Date(time).toISOString().slice(0, 10)
+  const [y, m, d] = iso.split('-').map(Number)
+  return y === year && m === month && d === day ? iso : undefined
+}
+
+const dayNumber = (day: string) => Date.parse(`${day}T00:00:00Z`) / 86_400_000
+
+/**
+ * The usage period a reply names ('20/04 a 30/04', '20/04', '28/12/2026 - 05/01/2027'), resolved
+ * against `today` ('YYYY-MM-DD'): a yearless start is its occurrence closest to `today` and a yearless
+ * end the first occurrence on or after the start. Undefined when it names no dates, a day that does
+ * not exist, or an end before the start.
+ */
+export function parseDatesReply(text: string, today: string) {
+  const dates = [...text.matchAll(DATE)]
+  const [first, second] = dates
+  if (!first || dates.length > 2) return undefined
+  if (
+    second &&
+    !DATE_SEPARATOR.test(normalize(text.slice(first.index + first[0].length, second.index)))
+  ) {
+    return undefined
+  }
+
+  const todayYear = Number(today.slice(0, 4))
+  const start = resolveStart(first, today, todayYear)
+  if (!start) return undefined
+  if (!second) return { usageStart: start, usageEnd: start }
+
+  const [, endDay, endMonth, endYear] = second
+  const startYear = Number(start.slice(0, 4))
+  const candidates = endYear
+    ? [Number(endYear)]
+    : [0, 1, 2, 3, 4].map((offset) => startYear + offset)
+  const end = candidates
+    .map((year) => isoDay(year, Number(endMonth), Number(endDay)))
+    .find((day) => day !== undefined && day >= start)
+  return end ? { usageStart: start, usageEnd: end } : undefined
+}
+
+function resolveStart(match: RegExpMatchArray, today: string, todayYear: number) {
+  const [, day, month, year] = match
+  if (year) return isoDay(Number(year), Number(month), Number(day))
+  // On a tie the later year wins.
+  return [todayYear - 1, todayYear, todayYear + 1]
+    .map((candidate) => isoDay(candidate, Number(month), Number(day)))
+    .filter((candidate) => candidate !== undefined)
+    .sort(
+      (a, b) =>
+        Math.abs(dayNumber(a) - dayNumber(today)) - Math.abs(dayNumber(b) - dayNumber(today)) ||
+        dayNumber(b) - dayNumber(a),
+    )[0]
+}
+
 // ponytail: a short list for the common cases; anything else goes to the LLM, which knows every category.
 const CATEGORY_KEYWORDS: Record<string, Category> = {
   almoco: 'food',

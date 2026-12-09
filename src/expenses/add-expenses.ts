@@ -37,7 +37,7 @@ const MAX_YEAR_CROSSING_DAYS = 92
  * because a yearless date was put in the wrong year ('28/12 to 05/01') moves to the next year.
  */
 export function statedUsage(item: ExpenseItem) {
-  // ponytail: a vague period falls back to the purchase day until #27 asks for the dates.
+  // A vague period that reaches here (its currency was asked first) falls back to the purchase day.
   if (item.periodVague || !item.usageStart) return null
   const usageStart = item.usageStart
   let usageEnd = item.usageEnd ?? usageStart

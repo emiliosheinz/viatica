@@ -1,9 +1,10 @@
 import { BUDGET_NOT_IN_REAIS, budgetSetReply, budgetStart } from '../budget/budgets.ts'
 import type { NewPendingRequest, PendingRequest } from '../db/pending-requests.ts'
 import { addExpenses, confirmExpenses, type ExpenseItem } from '../expenses/add-expenses.ts'
-import { parseCurrencyReply, parseSimple } from '../expenses/parse-simple.ts'
+import { parseCurrencyReply, parseDatesReply, parseSimple } from '../expenses/parse-simple.ts'
 import {
   CURRENCY_QUESTION,
+  DATES_QUESTION,
   HELP,
   TIMEZONE_NOT_RECOGNIZED,
   timezoneSetReply,
@@ -38,8 +39,8 @@ type ClockedDeps = Deps & { now: () => Date }
 const PENDING_REQUEST_TTL_MS = 10 * 60 * 1000
 
 /**
- * Routes one incoming message: stored rows are only re-confirmed, a reply naming a currency answers the
- * bot's currency question, simple expenses are parsed locally, anything else goes to the classifier.
+ * Routes one incoming message: stored rows are only re-confirmed, a reply naming a currency or dates answers the
+ * bot's currency or dates question, simple expenses are parsed locally, anything else goes to the classifier.
  * A classifier failure is logged and the message dropped; every other error bubbles so the webhook
  * answers 500 and Telegram redelivers.
  */
@@ -58,7 +59,11 @@ export function createHandleMessage({
     if (stored.length > 0) {
       await confirmExpenses(deps, message, stored)
       // An answer that completed an expense may have crashed before closing its question.
-      if (message.replyToMessageId !== undefined && parseCurrencyReply(message.text)) {
+      if (
+        message.replyToMessageId !== undefined &&
+        (parseCurrencyReply(message.text) ||
+          parseDatesReply(message.text, message.sentAt.toISOString().slice(0, 10)))
+      ) {
         await deps.deletePendingRequest({
           telegramBotMessageId: message.replyToMessageId,
           userId: user.id,
@@ -69,6 +74,7 @@ export function createHandleMessage({
 
     const timezone = await deps.getTimezone()
     if (await answerCurrencyQuestion(deps, { userId: user.id, message, timezone })) return
+    if (await answerDatesQuestion(deps, { userId: user.id, message, timezone })) return
 
     const simple = parseSimple(message.text)
     if (simple) {
@@ -98,7 +104,11 @@ export function createHandleMessage({
     }
     if (classification.intent !== 'ADD_EXPENSE' || classification.items.length === 0) return
     if (classification.items.some((item) => item.currency === null)) {
-      await askCurrency(deps, { userId: user.id, message })
+      await ask(deps, { userId: user.id, message, type: 'currency', text: CURRENCY_QUESTION })
+      return
+    }
+    if (classification.items.some((item) => item.periodVague)) {
+      await ask(deps, { userId: user.id, message, type: 'dates', text: DATES_QUESTION })
       return
     }
     await addExpenses(deps, {
@@ -167,17 +177,20 @@ async function classifyOrLog(deps: ClockedDeps, text: string, timezone: string, 
   }
 }
 
-/** Saves nothing yet: asks once for the currency of every item missing one and waits for the reply. */
-async function askCurrency(deps: ClockedDeps, input: { userId: number; message: TelegramMessage }) {
-  const { userId, message } = input
+/** Saves nothing yet: asks once for what the message lacks (currency or dates) and waits for the reply. */
+async function ask(
+  deps: ClockedDeps,
+  input: { userId: number; message: TelegramMessage; type: PendingRequest['type']; text: string },
+) {
+  const { userId, message, type, text } = input
   const { messageId } = await deps.sendMessage({
     chatId: message.chatId,
-    text: CURRENCY_QUESTION,
+    text,
     replyToMessageId: message.messageId,
   })
   await deps.createPendingRequest({
     userId,
-    type: 'currency',
+    type,
     originalMessage: message.text,
     telegramBotMessageId: messageId,
     originalSentAt: message.sentAt,
@@ -189,27 +202,77 @@ async function askCurrency(deps: ClockedDeps, input: { userId: number; message: 
   })
 }
 
-/**
- * Completes the expense of an open currency question when the message is its author's in-time reply
- * naming one currency. The expense is keyed by the reply, so a redelivered reply is only re-confirmed,
- * but dated by the original message. Returns false when the message is not such a reply and must be
- * handled as a new message.
- */
+/** Completes the expense of an open currency question when the message is its author's in-time reply naming one currency. */
 async function answerCurrencyQuestion(
   deps: ClockedDeps,
   input: { userId: number; message: TelegramMessage; timezone: string },
 ) {
-  const { userId, message, timezone } = input
-  if (message.replyToMessageId === undefined) return false
-  const currency = parseCurrencyReply(message.text)
+  const currency = parseCurrencyReply(input.message.text)
   if (!currency) return false
+  return completeQuestion(deps, {
+    ...input,
+    type: 'currency',
+    fill: () => (items) => items.map((item) => ({ ...item, currency: item.currency ?? currency })),
+  })
+}
+
+/**
+ * Completes the expense of an open dates question when the message is its author's in-time reply
+ * naming a period. The dates go to every vague item, or to every item without stated usage when the
+ * original message is no longer read as vague.
+ */
+async function answerDatesQuestion(
+  deps: ClockedDeps,
+  input: { userId: number; message: TelegramMessage; timezone: string },
+) {
+  const { message, timezone } = input
+  if (!parseDatesReply(message.text, localDay(message.sentAt, timezone))) return false
+  return completeQuestion(deps, {
+    ...input,
+    type: 'dates',
+    fill: (request) => {
+      const period = parseDatesReply(message.text, localDay(request.originalSentAt, timezone))
+      if (!period) return undefined
+      return (items) => {
+        const anyVague = items.some((item) => item.periodVague)
+        return items.map((item) =>
+          (anyVague ? item.periodVague : !item.usageStart)
+            ? { ...item, ...period, periodVague: false }
+            : item,
+        )
+      }
+    },
+  })
+}
+
+/**
+ * Finishes an open question for a reply: re-classifies the original message, fills what it lacked
+ * with `fill`'s answer, saves it and closes the question. The expense is keyed by the reply, so a
+ * redelivered reply is only re-confirmed, but dated by the original message. `fill` returns undefined
+ * when the reply does not answer the request. Returns false when the message is not an in-time reply
+ * of its author to a question of `type`, so it is handled as a new message.
+ */
+async function completeQuestion(
+  deps: ClockedDeps,
+  input: {
+    userId: number
+    message: TelegramMessage
+    timezone: string
+    type: PendingRequest['type']
+    fill: (request: PendingRequest) => ((items: ExpenseItem[]) => ExpenseItem[]) | undefined
+  },
+) {
+  const { userId, message, timezone, type, fill } = input
+  if (message.replyToMessageId === undefined) return false
   const request = await deps.findPendingRequest({
     telegramBotMessageId: message.replyToMessageId,
     userId,
-    type: 'currency',
+    type,
     at: message.sentAt,
   })
   if (!request) return false
+  const complete = fill(request)
+  if (!complete) return false
 
   const { originalSentAt } = request
   // The request stays open when the classifier is down, so another reply can still complete it.
@@ -221,14 +284,10 @@ async function answerCurrencyQuestion(
   )
   if (!classification) return true
   if (classification.intent === 'ADD_EXPENSE') {
-    const items = classification.items.map((item) => ({
-      ...item,
-      currency: item.currency ?? currency,
-    }))
     await addExpenses(deps, {
       userId,
       message: { ...message, sentAt: originalSentAt },
-      items,
+      items: complete(classification.items),
       timezone,
     })
   }
