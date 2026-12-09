@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { NewExpense, StoredExpense } from '../db/expenses.ts'
 import type { Conversion } from '../fx/convert.ts'
 import type { TelegramMessage } from '../telegram/update.ts'
-import { addExpenses, confirmExpenses, type ExpenseItem } from './add-expenses.ts'
+import { addExpenses, confirmExpenses, type ExpenseItem, statedUsage } from './add-expenses.ts'
 
 const message: TelegramMessage = {
   updateId: 1,
@@ -257,5 +257,65 @@ describe('confirmExpenses', () => {
 
     expect(s.sendMessage).not.toHaveBeenCalled()
     expect(s.setBotMessageId).not.toHaveBeenCalled()
+  })
+})
+
+describe('usage period', () => {
+  const stay: ExpenseItem = {
+    amount: 3000,
+    currency: 'BRL',
+    category: 'lodging',
+    description: 'Airbnb',
+    date: null,
+    usageStart: '2026-04-20',
+    usageEnd: '2026-05-20',
+  }
+
+  it('stores a stay from check-in to check-out', async () => {
+    const s = setup()
+    await run(s, [stay])
+
+    expect(s.inserted[0]?.[0]).toMatchObject({ usageStart: '2026-04-20', usageEnd: '2026-05-20' })
+  })
+
+  it('stores a period with only a start as that single day', async () => {
+    const s = setup()
+    await run(s, [{ ...stay, category: 'transport', usageStart: '2026-05-10', usageEnd: null }])
+
+    expect(s.inserted[0]?.[0]).toMatchObject({ usageStart: '2026-05-10', usageEnd: '2026-05-10' })
+  })
+
+  it.each([
+    ['no period', { usageStart: null, usageEnd: null }],
+    ['an end before the start', { usageStart: '2026-05-20', usageEnd: '2026-04-20' }],
+    ['a vague period', { usageStart: '2026-04-01', usageEnd: '2026-04-30', periodVague: true }],
+    ['only an end', { usageStart: null, usageEnd: '2026-05-20' }],
+  ])('uses the local purchase day for %s', async (_case, period) => {
+    const s = setup()
+    await run(s, [{ ...stay, ...period }])
+
+    // 2026-12-09 01:30 UTC is still December 8 in São Paulo.
+    expect(s.inserted[0]?.[0]).toMatchObject({ usageStart: '2026-12-08', usageEnd: '2026-12-08' })
+  })
+})
+
+describe('statedUsage', () => {
+  const item: ExpenseItem = {
+    amount: 1,
+    currency: 'BRL',
+    category: 'lodging',
+    description: 'hotel',
+    date: null,
+  }
+
+  it('rejects an inverted period at the zod boundary', () => {
+    expect(statedUsage({ ...item, usageStart: '2026-05-20', usageEnd: '2026-05-19' })).toBeNull()
+  })
+
+  it('accepts a one-day period', () => {
+    expect(statedUsage({ ...item, usageStart: '2026-05-20', usageEnd: '2026-05-20' })).toEqual({
+      usageStart: '2026-05-20',
+      usageEnd: '2026-05-20',
+    })
   })
 })
