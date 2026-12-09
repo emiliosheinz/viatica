@@ -312,6 +312,21 @@ describe('statedUsage', () => {
     expect(statedUsage({ ...item, usageStart: '2026-05-20', usageEnd: '2026-05-19' })).toBeNull()
   })
 
+  it('moves the end of a stay across New Year into the next year', () => {
+    expect(statedUsage({ ...item, usageStart: '2026-12-28', usageEnd: '2026-01-05' })).toEqual({
+      usageStart: '2026-12-28',
+      usageEnd: '2027-01-05',
+    })
+  })
+
+  it.each([
+    ['a period longer than three months', '2026-12-28', '2026-04-05'],
+    ['an end one day before the start', '2026-05-20', '2026-05-19'],
+    ['an end more than a year before the start', '2026-12-28', '2025-01-05'],
+  ])('still rejects %s', (_case, usageStart, usageEnd) => {
+    expect(statedUsage({ ...item, usageStart, usageEnd })).toBeNull()
+  })
+
   it('accepts a one-day period', () => {
     expect(statedUsage({ ...item, usageStart: '2026-05-20', usageEnd: '2026-05-20' })).toEqual({
       usageStart: '2026-05-20',

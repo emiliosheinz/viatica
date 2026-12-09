@@ -196,5 +196,6 @@ describe('classify usage periods', () => {
     expect(call).toContain('usageStart = usageEnd = the outbound day')
     expect(call).toContain('periodVague')
     expect(call).toContain('null when the message gives no usage days')
+    expect(call).toContain('usageEnd the first occurrence on or after usageStart')
   })
 })
