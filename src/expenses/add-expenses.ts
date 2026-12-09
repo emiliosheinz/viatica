@@ -71,7 +71,9 @@ export async function addExpenses(
     const currency = item.currency as string
     const purchasedAt = item.date ? new Date(`${item.date}T12:00:00Z`) : message.sentAt
     const conversion = await deps.convert(item.amount, currency, rateDay(purchasedAt))
-    const usageDay = localDay(purchasedAt, timezone)
+    // A stated date is already the group's local day; deriving it from the noon-UTC stamp would land
+    // on the next day in zones at UTC+12 or later.
+    const usageDay = item.date ?? localDay(purchasedAt, timezone)
     rows.push({
       userId,
       originalAmount: item.amount.toFixed(2),

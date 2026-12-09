@@ -111,6 +111,19 @@ describe('addExpenses', () => {
     expect(rows[1]?.purchasedAt).toEqual(message.sentAt)
   })
 
+  it('keeps the stated date as the usage day in a timezone ahead of UTC+12', async () => {
+    const s = setup()
+    await addExpenses(s.deps, {
+      userId: 7,
+      message,
+      items: [{ ...lunch, date: '2026-12-05' }],
+      timezone: 'Pacific/Auckland',
+    })
+
+    expect(s.convert).toHaveBeenCalledWith(25, 'EUR', '2026-12-05')
+    expect(s.inserted[0]?.[0]).toMatchObject({ usageStart: '2026-12-05', usageEnd: '2026-12-05' })
+  })
+
   it('converts with the UTC rate day and stores the local usage day', async () => {
     const s = setup()
     await run(s, [lunch])
