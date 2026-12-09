@@ -1,0 +1,99 @@
+import { generateText, type LanguageModel, Output } from 'ai'
+import { z } from 'zod'
+import { CATEGORIES } from '../expenses/categories.ts'
+
+export const INTENTS = [
+  'ADD_EXPENSE',
+  'EDIT_EXPENSE',
+  'DELETE_EXPENSE',
+  'SET_BUDGET',
+  'SET_TIMEZONE',
+  'GET_BALANCE',
+  'GET_SUMMARY',
+  'HELP',
+  'NONE',
+] as const
+
+const classificationSchema = z.object({
+  intent: z.enum(INTENTS),
+  items: z.array(
+    z.object({
+      amount: z.number().positive(),
+      currency: z
+        .string()
+        .regex(/^[A-Z]{3}$/)
+        .nullable(),
+      category: z.enum(CATEGORIES),
+      description: z.string(),
+      date: z.iso.date().nullable(),
+    }),
+  ),
+})
+
+export type Classification = z.infer<typeof classificationSchema>
+
+type ClassifyInput = {
+  text: string
+  now: Date
+  /** IANA name of the group's timezone, so relative dates ('yesterday', 'friday') resolve locally. */
+  timezone: string
+}
+
+const INSTRUCTIONS = `You read messages a couple sends to their travel expense bot and classify them.
+
+Intents:
+- ADD_EXPENSE: the message reports money spent. List every expense in items, one per amount.
+- EDIT_EXPENSE: corrects an expense already logged.
+- DELETE_EXPENSE: asks to remove an expense.
+- SET_BUDGET: sets the monthly budget.
+- SET_TIMEZONE: says where they are now or which timezone to use.
+- GET_BALANCE: asks how much is left to spend.
+- GET_SUMMARY: asks for totals or a summary.
+- HELP: asks what the bot can do.
+- NONE: anything else.
+
+items is empty unless the intent is ADD_EXPENSE. For each item:
+- amount: the number spent, greater than zero.
+- currency: the ISO 4217 code only when the message states it ('reais' is BRL, '€' is EUR). When no currency is stated, use null. Never guess it.
+- category: one of ${CATEGORIES.join(', ')}. Use other when in doubt.
+- description: a few words from the message describing the item, in the message's language.
+- date: YYYY-MM-DD in the group's timezone when the message names a day ('yesterday', 'on friday', 'March 3'); null when it names none, which means now.`
+
+/**
+ * Classifies a message and extracts its expense items. Tries the primary model, then the fallback once
+ * when the primary throws, times out or returns something the schema rejects. Rejects when both fail.
+ */
+export function createClassifier({
+  primary,
+  fallback,
+  // ponytail: two calls at 4 s each stay inside the 10 s budget for logging an expense.
+  timeoutMs = 4000,
+}: {
+  primary: LanguageModel
+  fallback: LanguageModel
+  timeoutMs?: number
+}) {
+  async function run(model: LanguageModel, { text, now, timezone }: ClassifyInput) {
+    const { output } = await generateText({
+      model,
+      output: Output.object({ schema: classificationSchema }),
+      instructions: INSTRUCTIONS,
+      prompt: `Now: ${now.toISOString()}\nGroup timezone: ${timezone}\nMessage: ${text}`,
+      // The timeout covers retries too; failing fast leaves time for the fallback.
+      maxRetries: 0,
+      abortSignal: AbortSignal.timeout(timeoutMs),
+    })
+    return output
+  }
+
+  return {
+    async classify(input: ClassifyInput): Promise<Classification> {
+      try {
+        return await run(primary, input)
+      } catch (error) {
+        console.error('classify: primary model failed, trying the fallback', error)
+        return run(fallback, input)
+      }
+    },
+  }
+}

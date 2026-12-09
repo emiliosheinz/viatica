@@ -5,6 +5,8 @@ const valid = {
   DATABASE_URL: 'postgres://u:p@localhost:5432/db',
   TELEGRAM_BOT_TOKEN: '123:abc',
   TELEGRAM_WEBHOOK_SECRET: 'webhook-secret_1',
+  ANTHROPIC_API_KEY: 'sk-ant-test',
+  GOOGLE_GENERATIVE_AI_API_KEY: 'gemini-test',
 }
 
 describe('parseEnv', () => {
@@ -14,6 +16,8 @@ describe('parseEnv', () => {
       PORT: 3000,
       TELEGRAM_BOT_TOKEN: '123:abc',
       TELEGRAM_WEBHOOK_SECRET: 'webhook-secret_1',
+      ANTHROPIC_API_KEY: 'sk-ant-test',
+      GOOGLE_GENERATIVE_AI_API_KEY: 'gemini-test',
     })
   })
 
@@ -62,4 +66,12 @@ describe('parseEnv', () => {
       parseEnv({ ...valid, TELEGRAM_WEBHOOK_SECRET: ` ${secret}\n` }).TELEGRAM_WEBHOOK_SECRET,
     ).toBe(secret)
   })
+
+  it.each(['ANTHROPIC_API_KEY', 'GOOGLE_GENERATIVE_AI_API_KEY'])(
+    'throws naming %s when it is missing or blank',
+    (name) => {
+      expect(() => parseEnv({ ...valid, [name]: undefined })).toThrow(new RegExp(name))
+      expect(() => parseEnv({ ...valid, [name]: '  ' })).toThrow(new RegExp(name))
+    },
+  )
 })
