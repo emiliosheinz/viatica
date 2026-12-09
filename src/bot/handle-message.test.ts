@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from '../app.ts'
 import type { NewExpense, StoredExpense } from '../db/expenses.ts'
+import { CATEGORY_LABELS_PT } from '../expenses/categories.ts'
 import { HELP } from '../expenses/replies.ts'
 import type { Conversion } from '../fx/convert.ts'
 import { type Classification, INTENTS } from '../llm/classify.ts'
@@ -218,6 +219,37 @@ describe('createHandleMessage', () => {
       replyToMessageId: 42,
     })
     expect(s.insertExpenses).not.toHaveBeenCalled()
+  })
+
+  it('lists every category label in the HELP reply', async () => {
+    const s = setup({ classification: { intent: 'HELP', items: [] } })
+
+    await s.post(updateWith('what can you do?'))
+
+    const text = s.sendMessage.mock.calls[0]?.[0].text
+    for (const label of Object.values(CATEGORY_LABELS_PT)) expect(text).toContain(label)
+  })
+
+  it('confirms a multi-item classification in a single reply', async () => {
+    const s = setup({
+      classification: {
+        intent: 'ADD_EXPENSE',
+        items: [
+          { amount: 50, currency: 'BRL', category: 'food', description: 'lunch', date: null },
+          { amount: 20, currency: 'BRL', category: 'transport', description: 'uber', date: null },
+        ],
+      },
+    })
+
+    await s.post(updateWith('lunch 50 reais and uber 20 reais'))
+
+    expect(s.inserted[0]).toHaveLength(2)
+    expect(s.sendMessage).toHaveBeenCalledTimes(1)
+    const lines = s.sendMessage.mock.calls[0]?.[0].text.split('\n')
+    expect(lines).toEqual([
+      'Registrado: R$ 50,00 · alimentação · lunch',
+      'Registrado: R$ 20,00 · transporte · uber',
+    ])
   })
 
   it.each(INTENTS.filter((intent) => intent !== 'HELP'))(
