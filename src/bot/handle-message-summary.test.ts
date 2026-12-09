@@ -17,7 +17,7 @@ function setup(withSummary: boolean) {
       messageId: 777,
     }),
   )
-  const getMonthSummary = vi.fn(async () => summary)
+  const getMonthSummary = vi.fn(async (_now: Date) => summary)
   const app = createApp({
     pingDb: async () => {},
     webhookSecret: 's',
@@ -77,6 +77,8 @@ describe('summary request', () => {
       ].join('\n'),
       replyToMessageId: 42,
     })
+    // The month is the one the message was sent in, not the one it is processed in.
+    expect(s.getMonthSummary).toHaveBeenCalledWith(new Date(1_765_000_000 * 1000))
   })
 
   it('sends nothing when no summary source is wired', async () => {

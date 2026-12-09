@@ -20,7 +20,7 @@ type Deps = AddExpensesDeps & {
   getTimezone: () => Promise<string>
   setTimezone: (timezone: string, userId: number) => Promise<string>
   /** Optional: a summary request is ignored while it is not wired. */
-  getMonthSummary?: () => Promise<MonthSummary>
+  getMonthSummary?: (now: Date) => Promise<MonthSummary>
   setBudget: (input: {
     amount: string
     effectiveFrom: string
@@ -94,7 +94,7 @@ export function createHandleMessage({
     if (classification.intent === 'GET_SUMMARY' && deps.getMonthSummary) {
       await deps.sendMessage({
         chatId: message.chatId,
-        text: summaryReply(await deps.getMonthSummary()),
+        text: summaryReply(await deps.getMonthSummary(message.sentAt)),
         replyToMessageId: message.messageId,
       })
       return

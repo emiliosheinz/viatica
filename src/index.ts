@@ -43,13 +43,13 @@ const handleMessage = createHandleMessage({
   getTimezone: () => getTimezone(db),
   setTimezone: (timezone, userId) => setTimezone(db, timezone, userId),
   setBudget: (input) => setBudget(db, input),
-  getMonthSummary: () =>
+  getMonthSummary: (now) =>
     getMonthSummary(
       {
         getTimezone: () => getTimezone(db),
         findMonthExpensesWithAuthor: (start, end) => findMonthExpensesWithAuthor(db, start, end),
       },
-      new Date(),
+      now,
     ),
   createPendingRequest: (row) => createPendingRequest(db, row),
   findPendingRequest: (query) => findPendingRequest(db, query),
