@@ -61,6 +61,9 @@ function setup(sendMessage = vi.fn().mockResolvedValue({ messageId: 777 })) {
     insertExpenses: (rows) => insertExpenses(db, rows),
     findExpensesByMessage: (id) => findExpensesByMessage(db, id),
     setBotMessageId: (ids, botId) => setBotMessageId(db, ids, botId),
+    createPendingRequest: vi.fn(),
+    findPendingRequest: vi.fn(),
+    deletePendingRequest: vi.fn(),
   })
   return { handle, classify, convert, sendMessage }
 }

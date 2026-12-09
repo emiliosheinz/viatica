@@ -100,3 +100,20 @@ export const exchangeRates = pgTable(
   },
   (table) => [primaryKey({ columns: [table.date, table.currency] })],
 )
+
+export const pendingRequestType = pgEnum('pending_request_type', ['currency', 'dates'])
+
+/** A question the bot asked and is waiting on; a reply to it after expires_at is a new message. */
+export const pendingRequests = pgTable('pending_requests', {
+  id: integer().primaryKey().generatedAlwaysAsIdentity(),
+  userId: integer('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  type: pendingRequestType().notNull(),
+  originalMessage: text('original_message').notNull(),
+  // When the question's message was sent; the expense it completes is dated by it.
+  originalSentAt: timestamp('original_sent_at', { withTimezone: true }).notNull(),
+  telegramBotMessageId: bigint('telegram_bot_message_id', { mode: 'number' }).notNull().unique(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+})
