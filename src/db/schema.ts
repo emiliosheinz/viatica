@@ -74,3 +74,16 @@ export const expenses = pgTable(
     ),
   ],
 )
+
+/** Group-wide settings: always exactly one row, seeded with the default timezone by its migration. */
+export const settings = pgTable(
+  'settings',
+  {
+    id: smallint().primaryKey().default(1),
+    // IANA name as the runtime resolves it, e.g. 'America/Sao_Paulo'.
+    timezone: text().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedBy: integer('updated_by').references(() => users.id),
+  },
+  (table) => [check('settings_single_row', sql`${table.id} = 1`)],
+)
