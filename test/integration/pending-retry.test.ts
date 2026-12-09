@@ -159,4 +159,16 @@ describe('convertPendingExpenses against Postgres', () => {
     expect(written).toBe(false)
     expect((await reload(row.id))?.conversionStatus).toBe('pending')
   })
+
+  it('writes nothing when the expense was deleted after it was read', async () => {
+    const row = await insertExpense(messageIds[0] ?? 0, {
+      currency: 'EUR',
+      purchasedAt: '1990-04-02T15:00:00Z',
+    })
+    if (!row) throw new Error('insert returned nothing')
+    await db.update(expenses).set({ deletedAt: new Date() }).where(eq(expenses.id, row.id))
+
+    expect(await markConverted(db, row, { baseAmount: 156.25, rate: 6.25 })).toBe(false)
+    expect((await reload(row.id))?.conversionStatus).toBe('pending')
+  })
 })
