@@ -7,6 +7,8 @@ const sentMessageSchema = z.object({
 
 const failureSchema = z.object({ ok: z.literal(false), description: z.string().optional() })
 
+const SEND_TIMEOUT_MS = 5000
+
 type Options = {
   token: string
   fetch?: typeof globalThis.fetch
@@ -37,11 +39,14 @@ export function createTelegramClient({ token, fetch = globalThis.fetch }: Option
 
       let status: number
       let responseText: string
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), SEND_TIMEOUT_MS)
       try {
         const response = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify(body),
+          signal: controller.signal,
         })
         status = response.status
         responseText = await response.text()
@@ -49,6 +54,8 @@ export function createTelegramClient({ token, fetch = globalThis.fetch }: Option
         // No `cause`: the original error can carry the request URL, which holds the token.
         const message = error instanceof Error ? error.message : String(error)
         throw new Error(`Telegram sendMessage request failed: ${redact(message)}`)
+      } finally {
+        clearTimeout(timer)
       }
 
       const json = parseJson(responseText)
