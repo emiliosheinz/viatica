@@ -19,5 +19,14 @@ export default defineRailway(() => {
     },
   })
 
-  return project('Viatica', { resources: [app, db] })
+  // Saves the day's exchange rates after the ECB publishes (~16:00 CET). A failed run waits for the
+  // next day instead of being restarted, so Frankfurter is not hammered during an outage.
+  const cron = service('viatica-cron', {
+    source: github('emiliosheinz/viatica', { branch: 'main', checkSuites: false }),
+    startCommand: 'node src/jobs/daily.ts',
+    deploy: { cronSchedule: '0 17 * * *', restartPolicyType: 'NEVER' },
+    env: { DATABASE_URL: db.env.DATABASE_URL },
+  })
+
+  return project('Viatica', { resources: [app, cron, db] })
 })
