@@ -1,11 +1,22 @@
 import { serve } from '@hono/node-server'
 import { createApp } from './app.ts'
 import { createDb } from './db/client.ts'
+import { findUserByTelegramId } from './db/users.ts'
 import { parseEnv } from './env.ts'
 
 const env = parseEnv(process.env)
 const database = createDb(env.DATABASE_URL)
-const app = createApp({ pingDb: database.ping })
+const app = createApp({
+  pingDb: database.ping,
+  webhookSecret: env.TELEGRAM_WEBHOOK_SECRET,
+  findUser: (telegramUserId) => findUserByTelegramId(database.db, telegramUserId),
+  // ponytail: logs only until the add-expense flow (#14) handles messages.
+  handleMessage: async ({ user, message }) => {
+    console.log(
+      `webhook: ${message.kind} ${message.messageId} in chat ${message.chatId} from user ${user.id}`,
+    )
+  },
+})
 
 const server = serve({ fetch: app.fetch, port: env.PORT }, ({ port }) => {
   console.log(`viatica listening on :${port}`)

@@ -9,6 +9,12 @@ const database = createDb(DATABASE_URL)
 
 afterAll(() => database.close())
 
+const webhookDeps = {
+  webhookSecret: 'webhook-secret',
+  findUser: async () => undefined,
+  handleMessage: async () => {},
+}
+
 describe('database', () => {
   it('applies migrations idempotently', async () => {
     await runMigrations(DATABASE_URL)
@@ -16,7 +22,7 @@ describe('database', () => {
   })
 
   it('serves a healthy /health against a real database', async () => {
-    const app = createApp({ pingDb: database.ping })
+    const app = createApp({ ...webhookDeps, pingDb: database.ping })
 
     const response = await app.request('/health')
 
@@ -27,7 +33,7 @@ describe('database', () => {
   it('serves 503 when the database is unreachable', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const unreachable = createDb('postgres://nobody:nothing@127.0.0.1:1/none')
-    const app = createApp({ pingDb: unreachable.ping })
+    const app = createApp({ ...webhookDeps, pingDb: unreachable.ping })
 
     const response = await app.request('/health')
 
