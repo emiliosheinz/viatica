@@ -31,10 +31,16 @@ const classificationSchema = z
         date: z.iso.date().nullable(),
       }),
     ),
+    // Optional so replies for other intents may leave it out. Checked against the runtime's IANA list
+    // by the handler, which answers an unknown name instead of retrying the fallback model.
+    timezone: z.string().trim().min(1).nullish(),
   })
   // A reply whose items contradict its intent is as wrong as an invalid one, so it goes to the fallback.
   .refine(({ intent, items }) => (intent === 'ADD_EXPENSE') === items.length > 0, {
     message: 'ADD_EXPENSE needs at least one item; other intents need none',
+  })
+  .refine(({ intent, timezone }) => (intent === 'SET_TIMEZONE') === (timezone != null), {
+    message: 'SET_TIMEZONE needs a timezone; other intents need none',
   })
 
 export type Classification = z.infer<typeof classificationSchema>
@@ -64,7 +70,9 @@ items is empty unless the intent is ADD_EXPENSE. For each item:
 - currency: the ISO 4217 code only when the message states it ('reais' is BRL, '€' is EUR). When no currency is stated, or only '$' which many currencies use, use null. Never guess it.
 - category: one of ${CATEGORIES.join(', ')}. Use other when in doubt.
 - description: a few words from the message describing the item, in the message's language.
-- date: YYYY-MM-DD when the message names a day ('yesterday', 'on friday', 'March 3'), counted from Today. A bare weekday means its most recent occurrence, today included. null when the message names no day, which means now.`
+- date: YYYY-MM-DD when the message names a day ('yesterday', 'on friday', 'March 3'), counted from Today. A bare weekday means its most recent occurrence, today included. null when the message names no day, which means now.
+
+timezone is null unless the intent is SET_TIMEZONE. Then it is the IANA name for the place or zone the message gives ('Lisbon' is Europe/Lisbon, 'Bogotá' is America/Bogota). For a country with several zones, use the zone of its capital.`
 
 /**
  * Classifies a message and extracts its expense items. Tries the primary model, then the fallback once

@@ -153,3 +153,32 @@ describe('classify', () => {
     await expect(classify(input)).resolves.toEqual(help)
   })
 })
+
+describe('classify SET_TIMEZONE', () => {
+  const setTimezone: Classification = {
+    intent: 'SET_TIMEZONE',
+    items: [],
+    timezone: 'Europe/Lisbon',
+  }
+
+  it('returns the timezone the model picked', async () => {
+    const { classify } = createClassifier({
+      primary: answering(setTimezone),
+      fallback: answering(help),
+    })
+
+    await expect(classify(input)).resolves.toEqual(setTimezone)
+  })
+
+  it.each([
+    ['SET_TIMEZONE with no timezone', { intent: 'SET_TIMEZONE', items: [] }],
+    ['SET_TIMEZONE with an empty timezone', { ...setTimezone, timezone: ' ' }],
+    ['HELP with a timezone', { intent: 'HELP', items: [], timezone: 'Europe/Lisbon' }],
+  ])('uses the fallback when the primary returns %s', async (_, output) => {
+    const fallback = answering(help)
+    const { classify } = createClassifier({ primary: answering(output), fallback })
+
+    await expect(classify(input)).resolves.toEqual(help)
+    expect(fallback.doGenerateCalls).toHaveLength(1)
+  })
+})
