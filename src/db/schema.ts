@@ -9,6 +9,7 @@ import {
   numeric,
   pgEnum,
   pgTable,
+  primaryKey,
   smallint,
   text,
   timestamp,
@@ -86,4 +87,16 @@ export const settings = pgTable(
     updatedBy: integer('updated_by').references(() => users.id, { onDelete: 'set null' }),
   },
   (table) => [check('settings_single_row', sql`${table.id} = 1`)],
+)
+
+/** Daily rates as BRL per one unit of the currency (EUR 6.25 means 1 EUR = 6.25 BRL). */
+export const exchangeRates = pgTable(
+  'exchange_rates',
+  {
+    date: date().notNull(),
+    currency: char({ length: 3 }).notNull(),
+    rateToBrl: numeric('rate_to_brl', { precision: 18, scale: 8 }).notNull(),
+    source: text().notNull().default('frankfurter'),
+  },
+  (table) => [primaryKey({ columns: [table.date, table.currency] })],
 )
