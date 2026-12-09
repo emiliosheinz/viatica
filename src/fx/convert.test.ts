@@ -76,6 +76,19 @@ describe('convertToBrl', () => {
     expect(log).toHaveBeenCalledOnce()
   })
 
+  it('returns pending and logs when the database lookup fails', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { deps } = fakeDeps()
+    deps.findRate = async () => {
+      throw new Error('connection refused')
+    }
+
+    await expect(convertToBrl(deps, 10, 'EUR', '2026-12-04')).resolves.toEqual({
+      status: 'pending',
+    })
+    expect(log).toHaveBeenCalledOnce()
+  })
+
   it('returns pending and logs when the fetched day has no rate for the currency', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {})
     const { deps } = fakeDeps({ fetched: [] })

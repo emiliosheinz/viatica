@@ -82,15 +82,40 @@ describe('findRate', () => {
 })
 
 describe('convertToBrl with saved rates', () => {
-  it('fetches a missing day once, saves it, and then converts from the database only', async () => {
+  function dbDeps() {
     const fetchRates = vi.fn(
       async (date: string): Promise<Rate[]> => [{ date, currency: 'EUR', rateToBrl: 6.25 }],
     )
-    const deps = {
+    return {
       findRate: (currency: string, day: string) => findRate(db, currency, day),
       saveRates: (rows: Rate[]) => saveRates(db, rows),
       fetchRates,
     }
+  }
+
+  it("converts a Saturday expense with Friday's saved rate without fetching", async () => {
+    await saveRates(db, [{ date: '1990-03-02', currency: 'EUR', rateToBrl: 6 }])
+    const deps = dbDeps()
+
+    const result = await convertToBrl(deps, 10, 'EUR', '1990-03-03')
+
+    expect(result).toEqual({ status: 'converted', baseAmount: 60, rate: 6 })
+    expect(deps.fetchRates).not.toHaveBeenCalled()
+  })
+
+  it('fetches when the newest saved rate is 5 days old', async () => {
+    await saveRates(db, [{ date: '1990-03-01', currency: 'EUR', rateToBrl: 6 }])
+    const deps = dbDeps()
+
+    const result = await convertToBrl(deps, 10, 'EUR', '1990-03-06')
+
+    expect(result).toEqual({ status: 'converted', baseAmount: 62.5, rate: 6.25 })
+    expect(deps.fetchRates).toHaveBeenCalledWith('1990-03-06')
+  })
+
+  it('fetches a missing day once, saves it, and then converts from the database only', async () => {
+    const deps = dbDeps()
+    const { fetchRates } = deps
 
     const first = await convertToBrl(deps, 10, 'EUR', '1990-06-15')
     const second = await convertToBrl(deps, 20, 'EUR', '1990-06-15')

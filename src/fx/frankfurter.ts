@@ -33,6 +33,12 @@ export async function fetchRates(
     rows
       // v2 also quotes crypto with longer codes (USDT, AAVE); only ISO 4217 codes fit currency columns.
       .filter((row) => /^[A-Z]{3}$/.test(row.quote))
-      .map((row) => ({ date: row.date, currency: row.quote, rateToBrl: 1 / row.rate }))
+      // Rounded to the column's 8 decimals, so a fetched rate converts exactly like the saved one.
+      .map((row) => ({
+        date: row.date,
+        currency: row.quote,
+        rateToBrl: Number((1 / row.rate).toFixed(8)),
+      }))
+      .filter((row) => row.rateToBrl > 0)
   )
 }

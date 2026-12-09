@@ -50,6 +50,17 @@ describe('fetchRates', () => {
     expect(rates.map((rate) => rate.currency)).toEqual(['EUR'])
   })
 
+  it('rounds rates to 8 decimals and drops one too small to store', async () => {
+    const body = JSON.stringify([
+      { date: '2026-12-04', base: 'BRL', quote: 'XYZ', rate: 3 },
+      { date: '2026-12-04', base: 'BRL', quote: 'ABC', rate: 1e9 },
+    ])
+
+    const rates = await fetchRates('2026-12-04', fakeFrankfurter(200, body).fetch)
+
+    expect(rates).toEqual([{ date: '2026-12-04', currency: 'XYZ', rateToBrl: 0.33333333 }])
+  })
+
   it.each([
     ['not JSON', 'oops'],
     ['an object instead of an array', JSON.stringify({ rates: { EUR: 0.16 } })],
