@@ -6,5 +6,5 @@ CREATE TABLE "settings" (
 	CONSTRAINT "settings_single_row" CHECK ("settings"."id" = 1)
 );
 --> statement-breakpoint
-ALTER TABLE "settings" ADD CONSTRAINT "settings_updated_by_users_id_fk" FOREIGN KEY ("updated_by") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "settings" ADD CONSTRAINT "settings_updated_by_users_id_fk" FOREIGN KEY ("updated_by") REFERENCES "public"."users"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 INSERT INTO "settings" ("timezone") VALUES ('America/Sao_Paulo');

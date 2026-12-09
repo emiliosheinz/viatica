@@ -83,7 +83,7 @@ export const settings = pgTable(
     // IANA name as the runtime resolves it, e.g. 'America/Sao_Paulo'.
     timezone: text().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-    updatedBy: integer('updated_by').references(() => users.id),
+    updatedBy: integer('updated_by').references(() => users.id, { onDelete: 'set null' }),
   },
   (table) => [check('settings_single_row', sql`${table.id} = 1`)],
 )
