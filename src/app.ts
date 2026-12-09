@@ -8,10 +8,19 @@ type Deps = {
   pingDb: () => Promise<void>
   webhookSecret: string
   findUser: (telegramUserId: number) => Promise<User | undefined>
+  claimUpdate: (updateId: number) => Promise<boolean>
+  releaseUpdate: (updateId: number) => Promise<void>
   handleMessage: (input: { user: User; message: TelegramMessage }) => Promise<void>
 }
 
-export function createApp({ pingDb, webhookSecret, findUser, handleMessage }: Deps) {
+export function createApp({
+  pingDb,
+  webhookSecret,
+  findUser,
+  claimUpdate,
+  releaseUpdate,
+  handleMessage,
+}: Deps) {
   const app = new Hono()
 
   app.get('/health', async (c) => {
@@ -38,17 +47,28 @@ export function createApp({ pingDb, webhookSecret, findUser, handleMessage }: De
     }
     if (!message) return c.body(null, 200)
 
+    let claimed = false
     try {
       const user = await findUser(message.telegramUserId)
       if (!user) {
         console.log(`webhook: ignored message from telegram_user_id ${message.telegramUserId}`)
         return c.body(null, 200)
       }
+      claimed = await claimUpdate(message.updateId)
+      if (!claimed) {
+        console.log(`webhook: skipped redelivered update ${message.updateId}`)
+        return c.body(null, 200)
+      }
       await handleMessage({ user, message })
       return c.body(null, 200)
     } catch (error) {
-      // 500 so Telegram redelivers the update.
+      // 500 so Telegram redelivers the update; the claim is released so the redelivery is handled.
       console.error('webhook: failed to handle update', error)
+      if (claimed) {
+        await releaseUpdate(message.updateId).catch((releaseError) =>
+          console.error(`webhook: failed to release update ${message.updateId}`, releaseError),
+        )
+      }
       return c.body(null, 500)
     }
   })

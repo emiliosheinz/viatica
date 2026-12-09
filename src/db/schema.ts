@@ -9,3 +9,9 @@ export const users = pgTable('users', {
   name: text().notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
 })
+
+/** Telegram update ids the webhook has claimed, so a redelivered update is handled once. */
+export const processedUpdates = pgTable('processed_updates', {
+  updateId: bigint('update_id', { mode: 'number' }).primaryKey(),
+  processedAt: timestamp('processed_at', { withTimezone: true }).notNull().defaultNow(),
+})

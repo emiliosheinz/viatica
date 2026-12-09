@@ -12,6 +12,8 @@ afterAll(() => database.close())
 const webhookDeps = {
   webhookSecret: 'webhook-secret',
   findUser: async () => undefined,
+  claimUpdate: async () => true,
+  releaseUpdate: async () => {},
   handleMessage: async () => {},
 }
 
