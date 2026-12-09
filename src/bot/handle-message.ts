@@ -1,6 +1,11 @@
 import { BUDGET_NOT_IN_REAIS, budgetSetReply, budgetStart } from '../budget/budgets.ts'
 import type { NewPendingRequest, PendingRequest } from '../db/pending-requests.ts'
-import { addExpenses, confirmExpenses, type ExpenseItem } from '../expenses/add-expenses.ts'
+import {
+  addExpenses,
+  confirmExpenses,
+  type ExpenseItem,
+  hasUnclearPeriod,
+} from '../expenses/add-expenses.ts'
 import { parseCurrencyReply, parseDatesReply, parseSimple } from '../expenses/parse-simple.ts'
 import {
   CURRENCY_QUESTION,
@@ -107,7 +112,7 @@ export function createHandleMessage({
       await ask(deps, { userId: user.id, message, type: 'currency', text: CURRENCY_QUESTION })
       return
     }
-    if (classification.items.some((item) => item.periodVague)) {
+    if (classification.items.some(hasUnclearPeriod)) {
       await ask(deps, { userId: user.id, message, type: 'dates', text: DATES_QUESTION })
       return
     }
@@ -180,9 +185,16 @@ async function classifyOrLog(deps: ClockedDeps, text: string, timezone: string, 
 /** Saves nothing yet: asks once for what the message lacks (currency or dates) and waits for the reply. */
 async function ask(
   deps: ClockedDeps,
-  input: { userId: number; message: TelegramMessage; type: PendingRequest['type']; text: string },
+  input: {
+    userId: number
+    message: TelegramMessage
+    type: PendingRequest['type']
+    text: string
+    /** What the request re-classifies when answered; the message's own text and time by default. */
+    original?: { message: string; sentAt: Date }
+  },
 ) {
-  const { userId, message, type, text } = input
+  const { userId, message, type, text, original } = input
   const { messageId } = await deps.sendMessage({
     chatId: message.chatId,
     text,
@@ -191,9 +203,9 @@ async function ask(
   await deps.createPendingRequest({
     userId,
     type,
-    originalMessage: message.text,
+    originalMessage: original?.message ?? message.text,
     telegramBotMessageId: messageId,
-    originalSentAt: message.sentAt,
+    originalSentAt: original?.sentAt ?? message.sentAt,
     // A redelivery handled after the window would ask a question that is already closed, so the
     // window starts when the question is asked, not when the expense was sent.
     expiresAt: new Date(
@@ -212,14 +224,15 @@ async function answerCurrencyQuestion(
   return completeQuestion(deps, {
     ...input,
     type: 'currency',
+    followUp: currency,
     fill: () => (items) => items.map((item) => ({ ...item, currency: item.currency ?? currency })),
   })
 }
 
 /**
  * Completes the expense of an open dates question when the message is its author's in-time reply
- * naming a period. The dates go to every vague item, or to every item without stated usage when the
- * original message is no longer read as vague.
+ * naming a period. The dates go to every vague or invalid-period item, or to every item without stated
+ * usage when the original message is no longer read that way.
  */
 async function answerDatesQuestion(
   deps: ClockedDeps,
@@ -234,9 +247,9 @@ async function answerDatesQuestion(
       const period = parseDatesReply(message.text, localDay(request.originalSentAt, timezone))
       if (!period) return undefined
       return (items) => {
-        const anyVague = items.some((item) => item.periodVague)
+        const anyUnclear = items.some(hasUnclearPeriod)
         return items.map((item) =>
-          (anyVague ? item.periodVague : !item.usageStart)
+          (anyUnclear ? hasUnclearPeriod(item) : !item.usageStart)
             ? { ...item, ...period, periodVague: false }
             : item,
         )
@@ -259,10 +272,12 @@ async function completeQuestion(
     message: TelegramMessage
     timezone: string
     type: PendingRequest['type']
+    /** A currency answer that leaves a period unclear asks for the dates instead of saving; the ISO code is added to the original text. */
+    followUp?: string
     fill: (request: PendingRequest) => ((items: ExpenseItem[]) => ExpenseItem[]) | undefined
   },
 ) {
-  const { userId, message, timezone, type, fill } = input
+  const { userId, message, timezone, type, fill, followUp } = input
   if (message.replyToMessageId === undefined) return false
   const request = await deps.findPendingRequest({
     telegramBotMessageId: message.replyToMessageId,
@@ -284,12 +299,23 @@ async function completeQuestion(
   )
   if (!classification) return true
   if (classification.intent === 'ADD_EXPENSE') {
-    await addExpenses(deps, {
-      userId,
-      message: { ...message, sentAt: originalSentAt },
-      items: complete(classification.items),
-      timezone,
-    })
+    const items = complete(classification.items)
+    if (followUp && items.some(hasUnclearPeriod)) {
+      await ask(deps, {
+        userId,
+        message,
+        type: 'dates',
+        text: DATES_QUESTION,
+        original: { message: `${request.originalMessage} (${followUp})`, sentAt: originalSentAt },
+      })
+    } else {
+      await addExpenses(deps, {
+        userId,
+        message: { ...message, sentAt: originalSentAt },
+        items,
+        timezone,
+      })
+    }
   }
   await deps.deletePendingRequest({ telegramBotMessageId: message.replyToMessageId, userId })
   return true

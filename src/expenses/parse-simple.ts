@@ -44,7 +44,7 @@ function parseCurrencyWord(word: string) {
   )
 }
 
-const DATE = /(?<!\d)(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?(?!\d)/g
+const DATE = /(?<!\d)(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?(?!\d|\/\d)/g
 const DATE_SEPARATOR = /^\s*(?:a|ate|to|-|–)\s*$/
 
 /** The 'YYYY-MM-DD' of a calendar day, or undefined when the day does not exist (31/02). */

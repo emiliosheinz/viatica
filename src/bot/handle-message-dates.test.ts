@@ -214,12 +214,57 @@ describe('answering the dates question', () => {
     expect(s.inserted[0]?.[0]).toMatchObject({ usageStart: '2026-04-20', usageEnd: '2026-04-20' })
   })
 
-  it('resolves the year against the day of the original message', async () => {
-    const s = setup({ pending: question, classification: original })
+  it('resolves the year against the original message day, not the reply day', async () => {
+    // Sent late on 2025-12-31 in Lisbon and answered after midnight: 02/07 is closest to 2025-07-02
+    // from the first day and to 2026-07-02 from the second.
+    const sentAt = Date.UTC(2025, 11, 31, 23, 30) / 1000
+    const s = setup({
+      pending: {
+        ...question,
+        originalSentAt: new Date(sentAt * 1000),
+        expiresAt: new Date((sentAt + 30 * 60) * 1000),
+      },
+      classification: original,
+    })
 
-    await s.post(answer('28/12 a 05/01'))
+    await s.post(answer('02/07 a 10/07', sentAt + 10 * 60))
 
-    expect(s.inserted[0]?.[0]).toMatchObject({ usageStart: '2025-12-28', usageEnd: '2026-01-05' })
+    expect(s.inserted[0]?.[0]).toMatchObject({ usageStart: '2025-07-02', usageEnd: '2025-07-10' })
+  })
+
+  it('also asks for the dates when an item states a period that is invalid', async () => {
+    const s = setup({
+      classification: {
+        intent: 'ADD_EXPENSE',
+        items: [{ ...stay, periodVague: false, usageStart: '2026-05-10', usageEnd: '2026-04-01' }],
+      },
+    })
+
+    await s.post(updateWith('Airbnb 10/05 a 01/04 3000 reais', 42, askedAt))
+
+    expect(s.insertExpenses).not.toHaveBeenCalled()
+    expect(s.sendMessage.mock.calls[0]?.[0].text).toBe(DATES_QUESTION)
+    expect(s.createPendingRequest.mock.calls[0]?.[0].type).toBe('dates')
+  })
+
+  it('gives the dates to an item whose stated period is invalid', async () => {
+    const invalid = {
+      ...stay,
+      periodVague: false,
+      usageStart: '2026-05-10',
+      usageEnd: '2026-04-01',
+    }
+    const s = setup({
+      pending: question,
+      classification: { intent: 'ADD_EXPENSE', items: [invalid, taxi] },
+    })
+
+    await s.post(answer('20/04 a 30/04'))
+
+    expect(s.inserted[0]?.map((row) => [row.usageStart, row.usageEnd])).toEqual([
+      ['2026-04-20', '2026-04-30'],
+      ['2025-12-01', '2025-12-02'],
+    ])
   })
 
   it('gives the dates to items without a stated period when none is read as vague', async () => {
@@ -303,6 +348,50 @@ describe('answering the dates question', () => {
     expect(s.classify).not.toHaveBeenCalled()
     expect(s.insertExpenses).not.toHaveBeenCalled()
     expect(s.sendMessage).toHaveBeenCalledTimes(1)
+    expect(s.deletePendingRequest).toHaveBeenCalledWith({
+      telegramBotMessageId: 777,
+      userId: ana.id,
+    })
+  })
+})
+
+describe('answering the currency question when the period is vague too', () => {
+  const sentAt = askedAt
+  const replyAt = askedAt + 120
+  const currencyQuestion: PendingRequest = {
+    id: 4,
+    userId: ana.id,
+    type: 'currency',
+    originalMessage: 'Airbnb abril 3000',
+    originalSentAt: new Date(sentAt * 1000),
+    telegramBotMessageId: 777,
+    expiresAt: new Date((sentAt + 600) * 1000),
+    createdAt: new Date(sentAt * 1000),
+  }
+
+  it('saves nothing, asks for the dates and carries the currency to the new request', async () => {
+    const s = setup({
+      pending: currencyQuestion,
+      now: new Date(replyAt * 1000),
+      classification: { intent: 'ADD_EXPENSE', items: [{ ...stay, currency: null }] },
+    })
+
+    await s.post(updateWith('reais', 50, replyAt, 777))
+
+    expect(s.insertExpenses).not.toHaveBeenCalled()
+    expect(s.sendMessage).toHaveBeenCalledWith({
+      chatId: -100123,
+      text: DATES_QUESTION,
+      replyToMessageId: 50,
+    })
+    expect(s.createPendingRequest).toHaveBeenCalledWith({
+      userId: ana.id,
+      type: 'dates',
+      originalMessage: 'Airbnb abril 3000 (BRL)',
+      telegramBotMessageId: 777,
+      originalSentAt: new Date(sentAt * 1000),
+      expiresAt: new Date((replyAt + 600) * 1000),
+    })
     expect(s.deletePendingRequest).toHaveBeenCalledWith({
       telegramBotMessageId: 777,
       userId: ana.id,

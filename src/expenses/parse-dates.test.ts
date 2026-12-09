@@ -44,6 +44,7 @@ describe('parseDatesReply', () => {
     ['a month that does not exist', '10/13'],
     ['three dates', '10/04 a 20/04 a 30/04'],
     ['two dates without a separator', '10/04 e 20/04'],
+    ['a two-digit year', '20/4/26'],
     ['an amount', '25 euros'],
     ['a currency', 'euros'],
   ])('names no period for %s', (_case, text) => {
