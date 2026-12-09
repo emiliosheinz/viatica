@@ -47,7 +47,8 @@ const help: Classification = { intent: 'HELP', items: [] }
 
 const input = {
   text: 'almoço 50 reais e uber 20 na sexta',
-  now: new Date('2026-12-09T15:00:00Z'),
+  // 23:00 on Wednesday Dec 9 in São Paulo, already Thursday in UTC.
+  now: new Date('2026-12-10T02:00:00Z'),
   timezone: 'America/Sao_Paulo',
 }
 
@@ -65,7 +66,7 @@ describe('classify', () => {
     expect(fallback.doGenerateCalls).toHaveLength(0)
   })
 
-  it('sends the message, the current time and the timezone to the model', async () => {
+  it("sends the message and the group's local date, weekday and timezone to the model", async () => {
     const primary = answering(help)
     const { classify } = createClassifier({ primary, fallback: answering(help) })
 
@@ -73,8 +74,7 @@ describe('classify', () => {
 
     const prompt = JSON.stringify(primary.doGenerateCalls[0]?.prompt)
     expect(prompt).toContain(input.text)
-    expect(prompt).toContain('2026-12-09T15:00:00.000Z')
-    expect(prompt).toContain('America/Sao_Paulo')
+    expect(prompt).toContain('Today: 2026-12-09 (Wednesday) in America/Sao_Paulo')
   })
 
   it('uses the fallback once when the primary throws', async () => {

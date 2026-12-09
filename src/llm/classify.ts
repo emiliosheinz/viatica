@@ -1,6 +1,7 @@
 import { generateText, type LanguageModel, Output } from 'ai'
 import { z } from 'zod'
 import { CATEGORIES } from '../expenses/categories.ts'
+import { localDay } from '../time/timezone.ts'
 
 export const INTENTS = [
   'ADD_EXPENSE',
@@ -54,10 +55,10 @@ Intents:
 
 items is empty unless the intent is ADD_EXPENSE. For each item:
 - amount: the number spent, greater than zero.
-- currency: the ISO 4217 code only when the message states it ('reais' is BRL, '€' is EUR). When no currency is stated, use null. Never guess it.
+- currency: the ISO 4217 code only when the message states it ('reais' is BRL, '€' is EUR). When no currency is stated, or only '$' which many currencies use, use null. Never guess it.
 - category: one of ${CATEGORIES.join(', ')}. Use other when in doubt.
 - description: a few words from the message describing the item, in the message's language.
-- date: YYYY-MM-DD in the group's timezone when the message names a day ('yesterday', 'on friday', 'March 3'); null when it names none, which means now.`
+- date: YYYY-MM-DD when the message names a day ('yesterday', 'on friday', 'March 3'), counted from Today. A bare weekday means its most recent occurrence, today included. null when the message names no day, which means now.`
 
 /**
  * Classifies a message and extracts its expense items. Tries the primary model, then the fallback once
@@ -78,7 +79,10 @@ export function createClassifier({
       model,
       output: Output.object({ schema: classificationSchema }),
       instructions: INSTRUCTIONS,
-      prompt: `Now: ${now.toISOString()}\nGroup timezone: ${timezone}\nMessage: ${text}`,
+      prompt: [
+        `Today: ${localDay(now, timezone)} (${weekday(now, timezone)}) in ${timezone}`,
+        `Message: ${text}`,
+      ].join('\n'),
       // The timeout covers retries too; failing fast leaves time for the fallback.
       maxRetries: 0,
       abortSignal: AbortSignal.timeout(timeoutMs),
@@ -91,9 +95,15 @@ export function createClassifier({
       try {
         return await run(primary, input)
       } catch (error) {
-        console.error('classify: primary model failed, trying the fallback', error)
+        // Name and message only: a schema failure carries the model's raw text, which quotes the message.
+        const reason = error instanceof Error ? `${error.name}: ${error.message}` : String(error)
+        console.error(`classify: primary model failed, trying the fallback (${reason})`)
         return run(fallback, input)
       }
     },
   }
+}
+
+function weekday(instant: Date, timezone: string) {
+  return new Intl.DateTimeFormat('en-US', { weekday: 'long', timeZone: timezone }).format(instant)
 }
