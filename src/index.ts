@@ -3,7 +3,9 @@ import { createGoogleGenerativeAI } from '@ai-sdk/google'
 import { serve } from '@hono/node-server'
 import { createApp } from './app.ts'
 import { createHandleMessage } from './bot/handle-message.ts'
+import { budgetNotes } from './budget/alerts.ts'
 import { getDailyBalance } from './budget/daily-limit.ts'
+import { claimBudgetAlert } from './db/budget-alerts.ts'
 import { getBudgetForMonth, setBudget } from './db/budgets.ts'
 import { createDb } from './db/client.ts'
 import { findRate, saveRates } from './db/exchange-rates.ts'
@@ -68,6 +70,17 @@ const handleMessage = createHandleMessage({
         getBudgetForMonth: (monthStart) => getBudgetForMonth(db, monthStart),
         findMonthExpenses: (monthStart, monthEnd) => findMonthExpenses(db, monthStart, monthEnd),
       },
+      new Date(),
+    ),
+  budgetNotes: (rows) =>
+    budgetNotes(
+      {
+        getTimezone: () => getTimezone(db),
+        getBudgetForMonth: (monthStart) => getBudgetForMonth(db, monthStart),
+        findMonthExpenses: (monthStart, monthEnd) => findMonthExpenses(db, monthStart, monthEnd),
+        claimBudgetAlert: (monthStart) => claimBudgetAlert(db, monthStart),
+      },
+      rows,
       new Date(),
     ),
 })

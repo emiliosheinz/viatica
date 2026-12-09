@@ -33,3 +33,11 @@ export function daysInMonth(day: string) {
   // Day 0 of the next month is the last day of this one; months here are 1-based, Date.UTC's 0-based.
   return new Date(Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)), 0)).getUTCDate()
 }
+
+/** First and last day ('YYYY-MM-DD') of a 'YYYY-MM' month. */
+export function monthBounds(month: string) {
+  return {
+    monthStart: `${month}-01`,
+    monthEnd: `${month}-${String(daysInMonth(`${month}-01`)).padStart(2, '0')}`,
+  }
+}

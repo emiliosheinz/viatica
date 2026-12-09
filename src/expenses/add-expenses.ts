@@ -68,6 +68,8 @@ type ConfirmDeps = {
   setBotMessageId: (ids: number[], botMessageId: number) => Promise<void>
   /** When given, every confirmation ends with the balance line; null means no budget for the month. */
   getDailyBalance?: () => Promise<DailyBalance | null>
+  /** When given, the budget lines for the confirmed rows (future-month and 80% alerts) follow the balance line. */
+  budgetNotes?: (rows: StoredExpense[]) => Promise<string[]>
 }
 
 type Deps = ConfirmDeps & {
@@ -93,6 +95,7 @@ export async function confirmExpenses(
 
   const lines = [buildConfirmation(unreplied)]
   if (deps.getDailyBalance) lines.push(balanceLine(await deps.getDailyBalance()))
+  if (deps.budgetNotes) lines.push(...(await deps.budgetNotes(unreplied)))
   const text = lines.join('\n')
   const { messageId } = await deps.sendMessage({
     chatId: message.chatId,
