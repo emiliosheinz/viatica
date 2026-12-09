@@ -5,6 +5,11 @@ import { type Allocatable, allocate, toCents } from './allocation.ts'
 /** What can still be spent today, in integer cents; leftToday is negative when today is overspent. */
 export type DailyBalance = { dailyLimit: number; spentToday: number; leftToday: number }
 
+const monthBounds = (today: string) => ({
+  monthStart: `${monthOf(today)}-01`,
+  monthEnd: `${monthOf(today)}-${String(daysInMonth(today)).padStart(2, '0')}`,
+})
+
 /**
  * The month budget minus everything allocated to the month on other days, spread over the days from
  * today to month end. The limit rounds toward minus infinity so it never overstates what is left.
@@ -15,8 +20,7 @@ export function computeDailyBalance(input: {
   today: string
 }): DailyBalance {
   const { budget, expenses, today } = input
-  const monthStart = `${monthOf(today)}-01`
-  const monthEnd = `${monthOf(today)}-${String(daysInMonth(today)).padStart(2, '0')}`
+  const { monthStart, monthEnd } = monthBounds(today)
   const sum = (from: string, to: string) =>
     expenses.reduce((total, expense) => total + allocate(expense, from, to), 0)
   const spentToday = sum(today, today)
@@ -47,10 +51,9 @@ export async function getDailyBalance(
   now: Date,
 ) {
   const today = localDay(now, await deps.getTimezone())
-  const monthStart = `${monthOf(today)}-01`
+  const { monthStart, monthEnd } = monthBounds(today)
   const budget = await deps.getBudgetForMonth(monthStart)
   if (!budget) return null
-  const monthEnd = `${monthOf(today)}-${String(daysInMonth(today)).padStart(2, '0')}`
   const expenses = await deps.findMonthExpenses(monthStart, monthEnd)
   return computeDailyBalance({ budget: budget.monthlyAmount, expenses, today })
 }
