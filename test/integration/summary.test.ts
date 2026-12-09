@@ -18,8 +18,10 @@ const { db } = database
 
 // Far above real Telegram ids, so cleanup never touches rows a running bot wrote.
 const telegramUserIds = [9_000_000_141, 9_000_000_142]
-const messageIds = [9_000_000_341, 9_000_000_342, 9_000_000_343, 9_000_000_344, 9_000_000_345]
-const [m1, m2, m3, m4, m5] = messageIds as [number, number, number, number, number]
+const messageIds = [
+  9_000_000_341, 9_000_000_342, 9_000_000_343, 9_000_000_344, 9_000_000_345, 9_000_000_346,
+]
+const [m1, m2, m3, m4, m5, m6] = messageIds as [number, number, number, number, number, number]
 let ana: number
 let bruno: number
 
@@ -105,4 +107,22 @@ it('summarizes live expenses by usage month, skipping deleted ones and counting 
     ],
     pendingCount: 1,
   })
+})
+
+it('leaves out a pending stay whose only day in the month is its check-out', async () => {
+  await insertExpenses(db, [
+    expense(m6, {
+      conversionStatus: 'pending',
+      baseAmount: null,
+      exchangeRate: null,
+      originalCurrency: 'EUR',
+      usageStart: '2026-03-25',
+      usageEnd: '2026-04-01',
+    }),
+    expense(m1, { usageStart: '2026-04-01', usageEnd: '2026-04-01' }),
+  ])
+
+  const rows = await findMonthExpensesWithAuthor(db, '2026-04-01', '2026-04-30')
+
+  expect(rows.map((row) => row.usageStart)).toEqual(['2026-04-01'])
 })

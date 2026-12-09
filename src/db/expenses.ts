@@ -1,4 +1,4 @@
-import { and, eq, gte, inArray, isNull, lte } from 'drizzle-orm'
+import { and, eq, gt, inArray, isNull, lte, or } from 'drizzle-orm'
 import type { Database } from './client.ts'
 import { expenses, users } from './schema.ts'
 
@@ -29,8 +29,8 @@ export async function setBotMessageId(db: Database['db'], ids: number[], botMess
 }
 
 /**
- * Live rows (deleted_at is null), converted or pending, whose usage overlaps monthStart..monthEnd
- * ('YYYY-MM-DD', inclusive), with the author's name.
+ * Live rows (deleted_at is null), converted or pending, used on a day of monthStart..monthEnd
+ * ('YYYY-MM-DD', inclusive; a stay's nights, not its check-out day), with the author's name.
  */
 export async function findMonthExpensesWithAuthor(
   db: Database['db'],
@@ -52,7 +52,11 @@ export async function findMonthExpensesWithAuthor(
       and(
         isNull(expenses.deletedAt),
         lte(expenses.usageStart, monthEnd),
-        gte(expenses.usageEnd, monthStart),
+        // A stay's check-out day is not a night, so a stay leaving on the 1st is not in that month.
+        or(
+          gt(expenses.usageEnd, monthStart),
+          and(eq(expenses.usageStart, expenses.usageEnd), eq(expenses.usageEnd, monthStart)),
+        ),
       ),
     )
 }
