@@ -1,0 +1,166 @@
+# Product Requirements
+ 
+## Overview
+ 
+Viatica is a simple tool for Emilio and his fiancée to track their spending while traveling as digital nomads. The focus is capturing each expense in under 10 seconds, by text message in a Telegram group, and knowing at any moment how much they can still spend today.
+ 
+### Why Viatica
+ 
+The name comes from the Latin *viaticum*: the money and provisions a traveler carried for the journey. That is exactly what the product tracks: how much is left to spend on each day of the road.
+ 
+## Goals
+ 
+- Extremely fast, frictionless expense logging in natural language.
+- Shared visibility: each person sees what the other spent in the group.
+- Monthly budget automatically converted into a daily limit.
+- Data stored in a structured way to generate insights later.
+- Minimal cost (about 5 dollars a month) and an architecture that can grow.
+ 
+## Out of scope (v1)
+ 
+- Voice messages and receipt photos.
+- WhatsApp (evaluated and dropped because group bots are hard to build there).
+- A dedicated app or web dashboard.
+- Splitting expenses between the two: each expense only records who paid.
+- Logging income (salary, refunds as income): expenses only.
+- Automatic summaries: on demand only. Data export (CSV) is also deferred.
+- An MCP server for AIs to access the data. When it comes, expose a few read-only tools (e.g., get_monthly_summary, get_expenses_by_category), never free-form SQL.
+ 
+## Architecture
+ 
+- **Interface:** Telegram bot (created in BotFather) added to the couple's group.
+- **Backend:** custom Node service on Railway, receiving messages via webhook.
+- **AI layer:** Vercel AI SDK with Claude Haiku (claude-haiku-5-5), paid with the Max plan's monthly API credits (100 dollars a month), returning a typed object. Fallback: Gemini Flash-Lite on the free tier. Switching models is a one-line change.
+- **Database:** Postgres in the same Railway project.
+- **Exchange rates:** Frankfurter API, free and keyless.
+- **Scheduling:** Railway cron to fetch daily exchange rates.
+- **Advanced analysis:** queries run directly on Postgres through the read-only user. The Grok API is billed per use, separately from the subscription.
+ 
+### Main flow
+ 
+1. A user posts in the group, for example: "spent 15 reais on lunch".
+2. The backend receives the message, identifies the author and ignores anyone who is not one of the two authorized users.
+3. Simple-format messages (e.g., "25 eur lunch") can be handled by a parser without calling the LLM.
+4. Otherwise, the LLM classifies the intent and extracts the data as JSON.
+5. The amount is converted to the base currency, the Brazilian real (BRL), saved to Postgres, and the bot replies with a confirmation and how much is left for the day.
+ 
+## Functional requirements
+ 
+### FR1 — Intent classification
+ 
+Each message is classified into a typed action (intent): ADD_EXPENSE, EDIT_EXPENSE, DELETE_EXPENSE, SET_BUDGET, SET_TIMEZONE, GET_BALANCE, GET_SUMMARY and HELP. Messages that don't fit are ignored or answered with help.
+ 
+### FR2 — Add expense
+ 
+- Extract amount, currency, category, description, author and date (default: now). If the message has no currency, nothing is saved: the bot asks for the currency by replying to the message (e.g., "Which currency? Reais, euros, dollars…"). The answer only counts as a reply to the bot's question, sent within 10 minutes; then the expense is recorded. After that, the request expires and the message is discarded.
+- A message with several expenses (e.g., "lunch 50 reais and uber 20 reais") creates one expense per item, confirmed together in a single reply.
+- Convert to Brazilian reais (BRL), the base currency, keeping the original amount, the original currency and the rate used.
+- Reply with a short confirmation and the day's remaining balance.
+- Store the ID of the bot's confirmation message with the expense.
+- With no budget set, expenses are recorded normally and the confirmation says "No budget set".
+ 
+### FR3 — Edit expense
+ 
+- If the user replies to the bot's confirmation (e.g., "actually it was 20"), edit exactly that record.
+- If the user edits the original message in Telegram (edited_message event), the linked expense is updated with the new data.
+- If it's neither a reply nor an edit, the LLM receives the author's latest expenses (with IDs) and picks which one to change.
+- When there's ambiguity, the bot confirms which record it will change before applying it.
+- Partial refund (e.g., a cancelled flight with part of the amount returned): edit the expense to the net amount. Full refund: delete the expense (FR4).
+- Expenses from closed months can't be edited or deleted. Advance purchases for future months remain editable.
+ 
+### FR4 — Delete expense
+ 
+- Same identification logic as FR3.
+- Soft delete, preserving history.
+- Confirmation required before deleting.
+ 
+### FR5 — Monthly budgets with effective dates
+ 
+- The user sets a budget and its starting month (e.g., "from January on, our budget is 15 thousand").
+- The budget applies to every following month until a new budget is set.
+- A month's budget is the most recent record whose effective date starts on or before that month.
+- Changing the budget doesn't rewrite past months.
+ 
+### FR6 — Daily limit
+ 
+- Dynamic calculation: (month's budget − all expenses allocated to the month by usage date, including future nights already paid) ÷ remaining days, including today.
+- This way, a more expensive day is spread across the rest of the month. When the day's limit is exceeded, the bot warns, and the excess reduces the following days. The bot also warns once when the month's spending reaches 80% of the monthly budget.
+- Shown in every confirmation and on request ("how much is left today?").
+ 
+### FR7 — Queries and summaries
+ 
+- Day and month balance on demand.
+- Summaries on demand only (e.g., "month summary"), with totals per person and per category. No summary is sent automatically.
+ 
+### FR8 — Categories
+ 
+Fixed list, shown to users in Portuguese: alimentação, transporte, hospedagem, lazer, compras and outros. The LLM always picks one of them and, when in doubt, uses outros. In code and in the database, the values are food, transport, lodging, leisure, shopping and other.
+ 
+### FR9 — Time zone
+ 
+- A single time zone for both users defines when the day starts and ends.
+- Changed by messaging the bot (e.g., "we're in Lisbon now"), via the SET_TIMEZONE action.
+- Expenses store timestamps in UTC; each expense's day is computed in the time zone in effect when it happened.
+ 
+### FR10 — Exchange rates
+ 
+- A daily cron fetches rates from Frankfurter and saves them to the exchange_rates table.
+- Each expense uses the saved rate for its date, without depending on the API at logging time.
+- No saved rate (expense with a past date): fetch the historical rate from Frankfurter. If that fails, save the expense with conversion_status = pending and convert it later.
+- Correcting the amount in reais (e.g., "actually it was 132 reais") records that expense's effective rate, including the card's spread and the IOF tax.
+ 
+### FR11 — Advance purchases (accrual)
+ 
+Expenses count in the period they are used, not on the purchase date. E.g., flights and an Airbnb bought in February for April count against April's budget.
+ 
+- Each expense stores the purchase date and the usage period (usage_start, usage_end). With no future date in the message, the usage period is the purchase day.
+- Stays are spread per night. E.g., an Airbnb from 4/20 to 5/20 counts 10 nights in April and 20 in May, spread over the days of the stay.
+- Flights count in full on the day of the outbound flight.
+- The LLM extracts the period from the message (e.g., "Airbnb Lisbon 4200 reais from 4/20 to 5/20"). If the period is vague (e.g., "Airbnb April"), the bot asks for the dates, as it does with the currency.
+- The confirmation of a future expense shows the usage month and how much is already committed in it (e.g., "Logged for April. April already has BRL 7,300 committed out of BRL 15,000").
+- The 80% alert also applies to future months and fires at the time of the advance purchase.
+- The purchase date is kept for a future cash-flow report (how much left the account each month).
+ 
+## Data model (initial)
+ 
+- **users:** id, telegram_user_id, name. Only the two users registered here can use the bot.
+- **budgets:** id, monthly_amount, base_currency, effective_from (first day of the month), created_at, created_by.
+- **expenses:** id, user_id, original_amount, original_currency, base_amount, exchange_rate, conversion_status, category, description, purchased_at, usage_start, usage_end, telegram_user_message_id (unique, prevents duplicates), telegram_bot_message_id, deleted_at, created_at, updated_at.
+- **pending_requests:** id, user_id, type (currency or dates), original_message, telegram_bot_message_id, expires_at (10 minutes), created_at.
+- **exchange_rates:** date, currency, rate_to_brl, source.
+- **settings:** timezone, updated_at, updated_by.
+- **expense_history** (optional): expense_id, field, old_value, new_value, changed_at.
+ 
+## Non-functional requirements
+ 
+- Logging in under 10 seconds, from sending the message to the confirmation.
+- Target cost: Railway Hobby plan; AI covered by the Max plan credits. If the credits run out, the API stops until the next month, with no extra charge.
+- Only respond to the two authorized users (telegram_user_id allowlist); messages from anyone else are ignored.
+- Bot privacy mode turned off in BotFather, so the bot receives every group message, not just commands.
+- Idempotency: Telegram resends webhooks when the API is slow or fails. Already-processed messages (same telegram_user_message_id) are ignored.
+- Postgres backup: confirm Railway's backup or schedule a weekly pg_dump.
+- API keys in environment variables. Create a read-only Postgres user from the start for future integrations (front-end, Grok Bot, MCP).
+ 
+## Decisions made
+ 
+- AI layer: Claude Haiku via the Max plan credits, with Gemini Flash-Lite as fallback.
+- Base currency: Brazilian real (BRL). A message without a currency isn't recorded: the bot asks for the currency or discards the message.
+- Exchange rates: Frankfurter, with the daily rate saved in the database.
+- Categories: fixed list.
+- Expenses aren't split; each one records only who paid.
+- Expenses only; income is out of scope. Refunds become an edit (partial) or a deletion (full).
+- Dynamic daily limit. Expenses count in the month of use, not the month of purchase.
+- Alerts: when the day's limit is exceeded and when the month reaches 80%.
+- Summaries on demand only.
+- Time zone configurable through the bot.
+- Access restricted to the two of them. Closed months are locked for editing.
+- MCP is deferred; v1 already creates a read-only Postgres user.
+ 
+## Next steps
+ 
+1. Create the bot in BotFather, turn off privacy mode and create the group.
+2. Deploy the Node backend and Postgres on Railway.
+3. Create the tables.
+4. Build the add-expense flow and test it.
+5. Implement budgets, editing and deletion.
+6. Add the exchange-rate cron and the budget alerts.
