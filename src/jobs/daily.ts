@@ -8,9 +8,14 @@ type Deps = {
   saveRates: (rows: Rate[]) => Promise<void>
 }
 
-/** Saves Frankfurter's latest BRL rates, so logging an expense rarely has to fetch them. */
+/**
+ * Saves Frankfurter's latest BRL rates, so logging an expense rarely has to fetch them. Rejects when
+ * Frankfurter returns no usable rate, so a silent empty run fails the cron instead of passing.
+ */
 export async function runDailyJob(deps: Deps) {
-  await deps.saveRates(await deps.fetchRates('latest'))
+  const rates = await deps.fetchRates('latest')
+  if (rates.length === 0) throw new Error('Frankfurter returned no rates')
+  await deps.saveRates(rates)
 }
 
 if (import.meta.main) {
