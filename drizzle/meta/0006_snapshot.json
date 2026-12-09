@@ -1,108 +1,9 @@
 {
-  "id": "a848ac9a-a0d7-4ad2-aae9-5488b57e307c",
+  "id": "04f0ce38-b771-4ed2-86f0-86ceaaf51fd2",
   "prevId": "aff68681-acf6-40e9-b01c-71e5ee573570",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
-    "public.budgets": {
-      "name": "budgets",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "integer",
-          "primaryKey": true,
-          "notNull": true,
-          "identity": {
-            "type": "always",
-            "name": "budgets_id_seq",
-            "schema": "public",
-            "increment": "1",
-            "startWith": "1",
-            "minValue": "1",
-            "maxValue": "2147483647",
-            "cache": "1",
-            "cycle": false
-          }
-        },
-        "monthly_amount": {
-          "name": "monthly_amount",
-          "type": "numeric(14, 2)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "base_currency": {
-          "name": "base_currency",
-          "type": "char(3)",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'BRL'"
-        },
-        "effective_from": {
-          "name": "effective_from",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "telegram_user_message_id": {
-          "name": "telegram_user_message_id",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "budgets_created_by_users_id_fk": {
-          "name": "budgets_created_by_users_id_fk",
-          "tableFrom": "budgets",
-          "tableTo": "users",
-          "columnsFrom": [
-            "created_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "budgets_telegram_user_message_id_unique": {
-          "name": "budgets_telegram_user_message_id_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "telegram_user_message_id"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "budgets_amount_positive": {
-          "name": "budgets_amount_positive",
-          "value": "\"budgets\".\"monthly_amount\" > 0"
-        },
-        "budgets_effective_from_month_start": {
-          "name": "budgets_effective_from_month_start",
-          "value": "extract(day from \"budgets\".\"effective_from\") = 1"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.exchange_rates": {
       "name": "exchange_rates",
       "schema": "",
@@ -331,6 +232,102 @@
       },
       "isRLSEnabled": false
     },
+    "public.pending_requests": {
+      "name": "pending_requests",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "always",
+            "name": "pending_requests_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "2147483647",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "type": {
+          "name": "type",
+          "type": "pending_request_type",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "original_message": {
+          "name": "original_message",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "original_sent_at": {
+          "name": "original_sent_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "telegram_bot_message_id": {
+          "name": "telegram_bot_message_id",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "pending_requests_user_id_users_id_fk": {
+          "name": "pending_requests_user_id_users_id_fk",
+          "tableFrom": "pending_requests",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "pending_requests_telegram_bot_message_id_unique": {
+          "name": "pending_requests_telegram_bot_message_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "telegram_bot_message_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.processed_updates": {
       "name": "processed_updates",
       "schema": "",
@@ -492,6 +489,14 @@
         "leisure",
         "shopping",
         "other"
+      ]
+    },
+    "public.pending_request_type": {
+      "name": "pending_request_type",
+      "schema": "public",
+      "values": [
+        "currency",
+        "dates"
       ]
     }
   },

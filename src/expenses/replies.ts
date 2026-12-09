@@ -16,6 +16,8 @@ export const HELP = [
   'Exemplo: 25 eur almoço',
 ].join('\n')
 
+export const CURRENCY_QUESTION = 'Qual moeda? Reais, euros, dólares…'
+
 const money = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
 /** A decimal string in Brazilian notation ('15000.5' -> '15.000,50'). */
