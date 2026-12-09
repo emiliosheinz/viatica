@@ -58,10 +58,12 @@ function setup({
   existing = [] as StoredExpense[],
   classification = { intent: 'NONE', items: [] } as Classification,
   classifyError,
+  storedBudget,
 }: {
   existing?: StoredExpense[]
   classification?: Classification
   classifyError?: Error
+  storedBudget?: { monthlyAmount: string; effectiveFrom: string }
 } = {}) {
   const inserted: NewExpense[][] = []
   const classify = vi.fn(async (_input: { text: string; now: Date; timezone: string }) => {
@@ -93,7 +95,12 @@ function setup({
     }),
   )
   const setBudget = vi.fn(
-    async (_input: { amount: string; effectiveFrom: string; userId: number }) => {},
+    async (input: {
+      amount: string
+      effectiveFrom: string
+      userId: number
+      telegramUserMessageId: number
+    }) => storedBudget ?? { monthlyAmount: input.amount, effectiveFrom: input.effectiveFrom },
   )
   const claimUpdate = vi.fn(async () => true)
   const releaseUpdate = vi.fn(async () => {})
@@ -347,7 +354,12 @@ describe('SET_BUDGET', () => {
     const response = await s.post(updateWith('a partir de janeiro nosso orçamento é 15 mil'))
 
     expect(response.status).toBe(200)
-    expect(s.setBudget).toHaveBeenCalledWith({ amount: '15000.00', effectiveFrom, userId: ana.id })
+    expect(s.setBudget).toHaveBeenCalledWith({
+      amount: '15000.00',
+      effectiveFrom,
+      userId: ana.id,
+      telegramUserMessageId: 42,
+    })
     expect(s.sendMessage).toHaveBeenCalledTimes(1)
     expect(s.sendMessage.mock.calls[0]?.[0]).toMatchObject({
       chatId: -100123,
@@ -375,6 +387,19 @@ describe('SET_BUDGET', () => {
 
     expect(s.setBudget).toHaveBeenCalledWith(
       expect.objectContaining({ effectiveFrom: '2026-02-01' }),
+    )
+  })
+
+  it('confirms the stored budget when a redelivery reads the message differently', async () => {
+    const s = setup({
+      classification: budgetOf({ amount: 16000, currency: null, month: null, year: null }),
+      storedBudget: { monthlyAmount: '15000.00', effectiveFrom: '2026-01-01' },
+    })
+
+    await s.post(updateWith('orçamento 15 mil a partir de janeiro'))
+
+    expect(s.sendMessage.mock.calls[0]?.[0].text).toBe(
+      'Orçamento de R$ 15.000,00 por mês a partir de janeiro de 2026.',
     )
   })
 

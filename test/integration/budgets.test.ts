@@ -13,6 +13,9 @@ const { db } = database
 // Far above real Telegram ids, so cleanup never touches rows a running bot wrote.
 const telegramUserId = 9_000_000_601
 let userId: number
+// Far above real message ids, so they never collide with rows a running bot wrote.
+let messageId = 9_000_000_700
+const nextMessageId = () => messageId++
 
 beforeAll(() => runMigrations(DATABASE_URL))
 beforeEach(async () => {
@@ -39,8 +42,18 @@ async function sqlStateOf(query: Promise<unknown>) {
 
 describe('getBudgetForMonth', () => {
   it('uses the latest budget effective on or before the month', async () => {
-    await setBudget(db, { amount: '10000.00', effectiveFrom: '2026-11-01', userId })
-    await setBudget(db, { amount: '15000.00', effectiveFrom: '2027-01-01', userId })
+    await setBudget(db, {
+      amount: '10000.00',
+      effectiveFrom: '2026-11-01',
+      userId,
+      telegramUserMessageId: nextMessageId(),
+    })
+    await setBudget(db, {
+      amount: '15000.00',
+      effectiveFrom: '2027-01-01',
+      userId,
+      telegramUserMessageId: nextMessageId(),
+    })
 
     expect(await getBudgetForMonth(db, '2026-10-01')).toBeNull()
     expect(await getBudgetForMonth(db, '2026-12-01')).toEqual({
@@ -52,17 +65,42 @@ describe('getBudgetForMonth', () => {
   })
 
   it('lets a second budget for the same month win without changing earlier months', async () => {
-    await setBudget(db, { amount: '10000.00', effectiveFrom: '2026-11-01', userId })
-    await setBudget(db, { amount: '12000.00', effectiveFrom: '2026-12-01', userId })
-    await setBudget(db, { amount: '13000.00', effectiveFrom: '2026-12-01', userId })
+    await setBudget(db, {
+      amount: '10000.00',
+      effectiveFrom: '2026-11-01',
+      userId,
+      telegramUserMessageId: nextMessageId(),
+    })
+    await setBudget(db, {
+      amount: '12000.00',
+      effectiveFrom: '2026-12-01',
+      userId,
+      telegramUserMessageId: nextMessageId(),
+    })
+    await setBudget(db, {
+      amount: '13000.00',
+      effectiveFrom: '2026-12-01',
+      userId,
+      telegramUserMessageId: nextMessageId(),
+    })
 
     expect((await getBudgetForMonth(db, '2026-11-01'))?.monthlyAmount).toBe('10000.00')
     expect((await getBudgetForMonth(db, '2026-12-01'))?.monthlyAmount).toBe('13000.00')
   })
 
   it('orders by effective month, not by when the budget was set', async () => {
-    await setBudget(db, { amount: '15000.00', effectiveFrom: '2027-01-01', userId })
-    await setBudget(db, { amount: '10000.00', effectiveFrom: '2026-11-01', userId })
+    await setBudget(db, {
+      amount: '15000.00',
+      effectiveFrom: '2027-01-01',
+      userId,
+      telegramUserMessageId: nextMessageId(),
+    })
+    await setBudget(db, {
+      amount: '10000.00',
+      effectiveFrom: '2026-11-01',
+      userId,
+      telegramUserMessageId: nextMessageId(),
+    })
 
     expect((await getBudgetForMonth(db, '2026-12-01'))?.monthlyAmount).toBe('10000.00')
     expect((await getBudgetForMonth(db, '2027-03-01'))?.monthlyAmount).toBe('15000.00')
@@ -73,21 +111,62 @@ describe('getBudgetForMonth', () => {
   })
 })
 
+describe('setBudget', () => {
+  it('stores a redelivered message once and returns what the first delivery stored', async () => {
+    const telegramUserMessageId = nextMessageId()
+    const first = await setBudget(db, {
+      amount: '15000.00',
+      effectiveFrom: '2027-01-01',
+      userId,
+      telegramUserMessageId,
+    })
+    const again = await setBudget(db, {
+      amount: '16000.00',
+      effectiveFrom: '2027-02-01',
+      userId,
+      telegramUserMessageId,
+    })
+
+    expect(first).toEqual({ monthlyAmount: '15000.00', effectiveFrom: '2027-01-01' })
+    expect(again).toEqual(first)
+    expect(await db.select().from(budgets)).toHaveLength(1)
+  })
+})
+
 describe('budgets constraints', () => {
   it('rejects an effective date that is not the first day of a month', async () => {
     expect(
-      await sqlStateOf(setBudget(db, { amount: '100.00', effectiveFrom: '2026-12-02', userId })),
+      await sqlStateOf(
+        setBudget(db, {
+          amount: '100.00',
+          effectiveFrom: '2026-12-02',
+          userId,
+          telegramUserMessageId: nextMessageId(),
+        }),
+      ),
     ).toBe('23514')
   })
 
   it.each(['0.00', '-5.00'])('rejects the amount %s', async (amount) => {
-    expect(await sqlStateOf(setBudget(db, { amount, effectiveFrom: '2026-12-01', userId }))).toBe(
-      '23514',
-    )
+    expect(
+      await sqlStateOf(
+        setBudget(db, {
+          amount,
+          effectiveFrom: '2026-12-01',
+          userId,
+          telegramUserMessageId: nextMessageId(),
+        }),
+      ),
+    ).toBe('23514')
   })
 
   it('stores BRL and who set it', async () => {
-    await setBudget(db, { amount: '100.00', effectiveFrom: '2026-12-01', userId })
+    await setBudget(db, {
+      amount: '100.00',
+      effectiveFrom: '2026-12-01',
+      userId,
+      telegramUserMessageId: nextMessageId(),
+    })
 
     const [row] = await db.select().from(budgets)
     expect(row).toMatchObject({ baseCurrency: 'BRL', createdBy: userId })

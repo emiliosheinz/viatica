@@ -5,6 +5,8 @@ CREATE TABLE "budgets" (
 	"effective_from" date NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"created_by" integer,
+	"telegram_user_message_id" bigint NOT NULL,
+	CONSTRAINT "budgets_telegram_user_message_id_unique" UNIQUE("telegram_user_message_id"),
 	CONSTRAINT "budgets_amount_positive" CHECK ("budgets"."monthly_amount" > 0),
 	CONSTRAINT "budgets_effective_from_month_start" CHECK (extract(day from "budgets"."effective_from") = 1)
 );

@@ -1,17 +1,31 @@
-import { desc, lte } from 'drizzle-orm'
+import { desc, lte, sql } from 'drizzle-orm'
 import type { Database } from './client.ts'
 import { budgets } from './schema.ts'
 
-/** Records a BRL budget from a month's first day ('YYYY-MM-01') on; earlier months keep theirs. */
+/**
+ * Records a BRL budget from a month's first day ('YYYY-MM-01') on; earlier months keep theirs.
+ * Returns the stored budget: the one already set by this message when it is a redelivery.
+ */
 export async function setBudget(
   db: Database['db'],
-  input: { amount: string; effectiveFrom: string; userId: number },
+  input: { amount: string; effectiveFrom: string; userId: number; telegramUserMessageId: number },
 ) {
-  await db.insert(budgets).values({
-    monthlyAmount: input.amount,
-    effectiveFrom: input.effectiveFrom,
-    createdBy: input.userId,
-  })
+  const [row] = await db
+    .insert(budgets)
+    .values({
+      monthlyAmount: input.amount,
+      effectiveFrom: input.effectiveFrom,
+      createdBy: input.userId,
+      telegramUserMessageId: input.telegramUserMessageId,
+    })
+    // A no-op update, so RETURNING yields the existing row on a conflict.
+    .onConflictDoUpdate({
+      target: budgets.telegramUserMessageId,
+      set: { telegramUserMessageId: sql`excluded.telegram_user_message_id` },
+    })
+    .returning({ monthlyAmount: budgets.monthlyAmount, effectiveFrom: budgets.effectiveFrom })
+  if (!row) throw new Error('budget upsert returned no row')
+  return row
 }
 
 /**

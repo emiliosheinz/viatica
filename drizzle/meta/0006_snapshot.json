@@ -1,5 +1,5 @@
 {
-  "id": "099f05a5-61fe-4d88-9c17-4f084129d575",
+  "id": "a848ac9a-a0d7-4ad2-aae9-5488b57e307c",
   "prevId": "aff68681-acf6-40e9-b01c-71e5ee573570",
   "version": "7",
   "dialect": "postgresql",
@@ -56,6 +56,12 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": false
+        },
+        "telegram_user_message_id": {
+          "name": "telegram_user_message_id",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
         }
       },
       "indexes": {},
@@ -75,7 +81,15 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "budgets_telegram_user_message_id_unique": {
+          "name": "budgets_telegram_user_message_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "telegram_user_message_id"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {
         "budgets_amount_positive": {

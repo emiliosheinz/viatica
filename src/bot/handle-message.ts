@@ -11,7 +11,12 @@ type AddExpensesDeps = Parameters<typeof addExpenses>[0]
 type Deps = AddExpensesDeps & {
   classify: (input: { text: string; now: Date; timezone: string }) => Promise<Classification>
   getTimezone: () => Promise<string>
-  setBudget: (input: { amount: string; effectiveFrom: string; userId: number }) => Promise<void>
+  setBudget: (input: {
+    amount: string
+    effectiveFrom: string
+    userId: number
+    telegramUserMessageId: number
+  }) => Promise<{ monthlyAmount: string; effectiveFrom: string }>
 }
 
 /**
@@ -86,8 +91,12 @@ async function setBudget(
     await reply(BUDGET_NOT_IN_REAIS)
     return
   }
-  const amount = budget.amount.toFixed(2)
-  const effectiveFrom = budgetStart(localDay(message.sentAt, timezone), budget.month, budget.year)
-  await deps.setBudget({ amount, effectiveFrom, userId })
-  await reply(budgetSetReply(amount, effectiveFrom))
+  const stored = await deps.setBudget({
+    amount: budget.amount.toFixed(2),
+    effectiveFrom: budgetStart(localDay(message.sentAt, timezone), budget.month, budget.year),
+    userId,
+    telegramUserMessageId: message.messageId,
+  })
+  // A redelivery confirms what the first delivery stored, even if the model now reads it differently.
+  await reply(budgetSetReply(stored.monthlyAmount, stored.effectiveFrom))
 }

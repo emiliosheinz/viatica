@@ -111,6 +111,10 @@ export const budgets = pgTable(
     effectiveFrom: date('effective_from').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     createdBy: integer('created_by').references(() => users.id, { onDelete: 'set null' }),
+    // The message that set it, so a redelivered message stores it once.
+    telegramUserMessageId: bigint('telegram_user_message_id', { mode: 'number' })
+      .notNull()
+      .unique(),
   },
   (table) => [
     check('budgets_amount_positive', sql`${table.monthlyAmount} > 0`),
