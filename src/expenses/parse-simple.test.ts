@@ -17,8 +17,8 @@ describe('parseSimple', () => {
       { amount: 40, currency: 'BRL', category: 'transport', description: 'Uber aeroporto' },
     ],
     [
-      'almoco com amigos 80 reais',
-      { amount: 80, currency: 'BRL', category: 'food', description: 'almoco com amigos' },
+      'almoco no restaurante 80 reais',
+      { amount: 80, currency: 'BRL', category: 'food', description: 'almoco no restaurante' },
     ],
     ['200 € hotel', { amount: 200, currency: 'EUR', category: 'lodging', description: 'hotel' }],
     ['Museu 15 Euros', { amount: 15, currency: 'EUR', category: 'leisure', description: 'Museu' }],
@@ -45,6 +45,13 @@ describe('parseSimple', () => {
     ['three decimals', '12.345 eur lunch'],
     ['an unsupported currency', '25 gbp lunch'],
     ['an empty message', ''],
+    ['a second currency word', '25 eur lunch dollars'],
+    ['a weekday', '25 eur lunch sexta'],
+    ['a relative date', '25 eur lunch last week'],
+    ['an unknown word beside a keyword', 'almoço com amigos 80 reais'],
+    ['only connectors', '25 eur de'],
+    ['a leading zero', '025 eur lunch'],
+    ['ten integer digits', '1000000000 eur hotel'],
   ])('returns null for %s', (_, text) => {
     expect(parseSimple(text)).toBeNull()
   })

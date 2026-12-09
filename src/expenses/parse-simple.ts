@@ -52,6 +52,8 @@ const CATEGORY_KEYWORDS: Record<string, Category> = {
   flight: 'transport',
   hotel: 'lodging',
   hostel: 'lodging',
+  aeroporto: 'transport',
+  airport: 'transport',
   airbnb: 'lodging',
   pousada: 'lodging',
   hospedagem: 'lodging',
@@ -68,18 +70,25 @@ const CATEGORY_KEYWORDS: Record<string, Category> = {
   gift: 'shopping',
 }
 
-// A date in the message needs the LLM to read it.
-const DATE_WORDS = new Set([
-  'hoje',
-  'ontem',
-  'anteontem',
-  'amanha',
-  'today',
-  'yesterday',
-  'tomorrow',
+// Connectors allowed between keywords ('almoço no restaurante'). Any other word (a date, a
+// second item, a second currency, a place) means the message needs the LLM.
+const FILLER_WORDS = new Set([
+  'com',
+  'de',
+  'do',
+  'da',
+  'no',
+  'na',
+  'em',
+  'o',
+  'a',
+  'the',
+  'at',
+  'in',
 ])
 
-const AMOUNT = /^\d+(?:[.,]\d{1,2})?$/
+// Up to 9 integer digits without a leading zero, and up to 2 decimals after '.' or ','.
+const AMOUNT = /^(?:0|[1-9]\d{0,8})(?:[.,]\d{1,2})?$/
 
 export type SimpleExpense = {
   amount: number
@@ -90,9 +99,9 @@ export type SimpleExpense = {
 
 /**
  * Reads '<amount> <currency> <description>' or '<description> <amount> <currency>', e.g. '25 eur lunch'
- * or 'almoço 32,50 reais'. Returns null for anything it cannot read with confidence (free text,
- * several amounts, a missing currency, a date, a description with no known or with conflicting
- * category keywords), so the message falls through to the LLM.
+ * or 'almoço 32,50 reais', where the description is made only of category keywords and connectors.
+ * Returns null for anything else (free text, several amounts, a missing currency, a date, an unknown
+ * word, keywords of two categories), so the message falls through to the LLM.
  */
 export function parseSimple(text: string): SimpleExpense | null {
   const words = text.trim().split(/\s+/)
@@ -114,10 +123,10 @@ function read(amountWord: string, currencyWord: string, descriptionWords: string
   const currency = parseCurrency(currencyWord)
   if (!(amount > 0) || !currency) return null
 
-  const normalized = descriptionWords.map(normalize)
-  if (normalized.some((word) => /\d/.test(word) || DATE_WORDS.has(word))) return null
+  const normalized = descriptionWords.map(normalize).filter((word) => !FILLER_WORDS.has(word))
+  if (normalized.some((word) => !CATEGORY_KEYWORDS[word])) return null
 
-  const categories = new Set(normalized.flatMap((word) => CATEGORY_KEYWORDS[word] ?? []))
+  const categories = new Set(normalized.map((word) => CATEGORY_KEYWORDS[word]))
   const [category] = categories
   if (categories.size !== 1 || !category) return null
 
