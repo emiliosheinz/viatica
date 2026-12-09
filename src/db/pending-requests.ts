@@ -1,0 +1,33 @@
+import { and, eq, gt } from 'drizzle-orm'
+import type { Database } from './client.ts'
+import { pendingRequests } from './schema.ts'
+
+export type NewPendingRequest = Omit<typeof pendingRequests.$inferInsert, 'id' | 'createdAt'>
+export type PendingRequest = typeof pendingRequests.$inferSelect
+
+export async function createPendingRequest(db: Database['db'], row: NewPendingRequest) {
+  await db.insert(pendingRequests).values(row)
+}
+
+/** The request the bot message asked for this user, or undefined when there is none or it expired at `at`. */
+export async function findPendingRequest(
+  db: Database['db'],
+  query: Pick<PendingRequest, 'telegramBotMessageId' | 'userId' | 'type'> & { at: Date },
+) {
+  const [row] = await db
+    .select()
+    .from(pendingRequests)
+    .where(
+      and(
+        eq(pendingRequests.telegramBotMessageId, query.telegramBotMessageId),
+        eq(pendingRequests.userId, query.userId),
+        eq(pendingRequests.type, query.type),
+        gt(pendingRequests.expiresAt, query.at),
+      ),
+    )
+  return row
+}
+
+export async function deletePendingRequest(db: Database['db'], id: number) {
+  await db.delete(pendingRequests).where(eq(pendingRequests.id, id))
+}
