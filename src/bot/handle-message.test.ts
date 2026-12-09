@@ -4,7 +4,7 @@ import { BUDGET_NOT_IN_REAIS } from '../budget/budgets.ts'
 import type { NewExpense, StoredExpense } from '../db/expenses.ts'
 import type { NewPendingRequest, PendingRequest } from '../db/pending-requests.ts'
 import { CATEGORY_LABELS_PT } from '../expenses/categories.ts'
-import { CURRENCY_QUESTION, HELP } from '../expenses/replies.ts'
+import { CURRENCY_QUESTION, HELP, TIMEZONE_NOT_RECOGNIZED } from '../expenses/replies.ts'
 import type { Conversion } from '../fx/convert.ts'
 import { type Classification, INTENTS } from '../llm/classify.ts'
 import { createHandleMessage } from './handle-message.ts'
@@ -84,7 +84,12 @@ function setup({
     if (classifyError) throw classifyError
     return classification
   })
-  const getTimezone = vi.fn(async () => 'Asia/Tokyo')
+  let timezone = 'Asia/Tokyo'
+  const getTimezone = vi.fn(async () => timezone)
+  const setTimezone = vi.fn(async (name: string, _userId: number) => {
+    timezone = name
+    return name
+  })
   const convert = vi.fn(
     async (amount: number, _currency: string, _day: string): Promise<Conversion> => ({
       status: 'converted',
@@ -149,6 +154,7 @@ function setup({
       findExpensesByMessage,
       setBotMessageId,
       sendMessage,
+      setTimezone,
       setBudget,
       createPendingRequest,
       findPendingRequest,
@@ -172,6 +178,7 @@ function setup({
     setBotMessageId,
     sendMessage,
     releaseUpdate,
+    setTimezone,
     setBudget,
     createPendingRequest,
     findPendingRequest,
@@ -402,6 +409,65 @@ describe('createHandleMessage', () => {
 
     expect(response.status).toBe(500)
     expect(s.releaseUpdate).toHaveBeenCalledWith(9)
+  })
+})
+
+describe('SET_TIMEZONE', () => {
+  const setTo = (timezone: string): Classification => ({
+    intent: 'SET_TIMEZONE',
+    items: [],
+    timezone,
+  })
+
+  it('stores the timezone and replies with it and its local time', async () => {
+    const s = setup({ classification: setTo('Europe/Lisbon') })
+
+    const response = await s.post(updateWith("we're in Lisbon now"))
+
+    expect(response.status).toBe(200)
+    expect(s.setTimezone).toHaveBeenCalledWith('Europe/Lisbon', ana.id)
+    expect(s.sendMessage).toHaveBeenCalledTimes(1)
+    // The update is sent at 2025-12-06 05:46:40 UTC, which is 05:46 in Lisbon.
+    expect(s.sendMessage.mock.calls[0]?.[0]).toEqual({
+      chatId: -100123,
+      text: 'Fuso horário definido: Europe/Lisbon (05:46 agora).',
+      replyToMessageId: 42,
+    })
+  })
+
+  it('stores the name as the runtime spells it', async () => {
+    const s = setup({ classification: setTo('europe/lisbon') })
+
+    await s.post(updateWith('fuso europe/lisbon'))
+
+    expect(s.setTimezone).toHaveBeenCalledWith('Europe/Lisbon', ana.id)
+    expect(s.sendMessage.mock.calls[0]?.[0].text).toContain('Europe/Lisbon')
+  })
+
+  it.each(['Lisbon', 'Mars/Olympus', '+03:00'])(
+    'asks for a city and changes nothing for %s',
+    async (name) => {
+      const s = setup({ classification: setTo(name) })
+
+      await s.post(updateWith('we are somewhere'))
+
+      expect(s.setTimezone).not.toHaveBeenCalled()
+      expect(s.sendMessage).toHaveBeenCalledTimes(1)
+      expect(s.sendMessage.mock.calls[0]?.[0].text).toBe(TIMEZONE_NOT_RECOGNIZED)
+    },
+  )
+
+  it('logs later expenses on the new local day', async () => {
+    const s = setup({ classification: setTo('America/Los_Angeles') })
+    await s.post(updateWith("we're in LA now"))
+    expect(s.sendMessage.mock.calls[0]?.[0].text).toBe(
+      'Fuso horário definido: America/Los_Angeles (21:46 agora).',
+    )
+
+    // 2025-12-06 05:46 UTC is still December 5 in Los Angeles, already December 6 in Tokyo.
+    await s.post({ ...updateWith('25 eur lunch'), update_id: 10 })
+
+    expect(s.inserted[0]?.[0]).toMatchObject({ usageStart: '2025-12-05', usageEnd: '2025-12-05' })
   })
 })
 

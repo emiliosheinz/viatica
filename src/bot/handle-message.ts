@@ -2,16 +2,22 @@ import { BUDGET_NOT_IN_REAIS, budgetSetReply, budgetStart } from '../budget/budg
 import type { NewPendingRequest, PendingRequest } from '../db/pending-requests.ts'
 import { addExpenses, confirmExpenses, type ExpenseItem } from '../expenses/add-expenses.ts'
 import { parseCurrencyReply, parseSimple } from '../expenses/parse-simple.ts'
-import { CURRENCY_QUESTION, HELP } from '../expenses/replies.ts'
+import {
+  CURRENCY_QUESTION,
+  HELP,
+  TIMEZONE_NOT_RECOGNIZED,
+  timezoneSetReply,
+} from '../expenses/replies.ts'
 import type { Classification } from '../llm/classify.ts'
 import type { TelegramMessage } from '../telegram/update.ts'
-import { localDay } from '../time/timezone.ts'
+import { localDay, resolveTimezone } from '../time/timezone.ts'
 
 type AddExpensesDeps = Parameters<typeof addExpenses>[0]
 
 type Deps = AddExpensesDeps & {
   classify: (input: { text: string; now: Date; timezone: string }) => Promise<Classification>
   getTimezone: () => Promise<string>
+  setTimezone: (timezone: string, userId: number) => Promise<string>
   setBudget: (input: {
     amount: string
     effectiveFrom: string
@@ -82,6 +88,10 @@ export function createHandleMessage({
       })
       return
     }
+    if (classification.intent === 'SET_TIMEZONE' && classification.timezone) {
+      await setTimezone(deps, { userId: user.id, message, timezone: classification.timezone })
+      return
+    }
     if (classification.intent === 'SET_BUDGET' && classification.budget) {
       await setBudget(deps, { userId: user.id, message, timezone, budget: classification.budget })
       return
@@ -98,6 +108,25 @@ export function createHandleMessage({
       timezone,
     })
   }
+}
+
+/** Changes the group's timezone when the name is a known IANA zone; otherwise asks for a city. */
+async function setTimezone(
+  deps: Deps,
+  input: { userId: number; message: TelegramMessage; timezone: string },
+) {
+  const { userId, message, timezone } = input
+  const reply = (text: string) =>
+    deps.sendMessage({ chatId: message.chatId, text, replyToMessageId: message.messageId })
+  let resolved: string
+  try {
+    resolved = resolveTimezone(timezone)
+  } catch {
+    await reply(TIMEZONE_NOT_RECOGNIZED)
+    return
+  }
+  const stored = await deps.setTimezone(resolved, userId)
+  await reply(timezoneSetReply(stored, message.sentAt))
 }
 
 /** Saves a BRL budget from the month the message names (see budgetStart) and confirms it. */

@@ -16,6 +16,17 @@ export const HELP = [
   'Exemplo: 25 eur almoço',
 ].join('\n')
 
+export const TIMEZONE_NOT_RECOGNIZED =
+  'Não reconheci esse fuso horário. Envie uma cidade ou um fuso, por exemplo: Lisboa ou Europe/Lisbon.'
+
+const clock = (timezone: string) =>
+  new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: timezone })
+
+/** 'Fuso horário definido: Europe/Lisbon (14:05 agora).' with the time at `now` in that zone. */
+export function timezoneSetReply(timezone: string, now: Date) {
+  return `Fuso horário definido: ${timezone} (${clock(timezone).format(now)} agora).`
+}
+
 export const CURRENCY_QUESTION = 'Qual moeda? Reais, euros, dólares…'
 
 const money = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
