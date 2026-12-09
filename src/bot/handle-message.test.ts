@@ -357,6 +357,7 @@ describe('SET_TIMEZONE', () => {
     await s.post(updateWith('fuso europe/lisbon'))
 
     expect(s.setTimezone).toHaveBeenCalledWith('Europe/Lisbon', ana.id)
+    expect(s.sendMessage.mock.calls[0]?.[0].text).toContain('Europe/Lisbon')
   })
 
   it.each(['Lisbon', 'Mars/Olympus', '+03:00'])(
@@ -375,6 +376,9 @@ describe('SET_TIMEZONE', () => {
   it('logs later expenses on the new local day', async () => {
     const s = setup({ classification: setTo('America/Los_Angeles') })
     await s.post(updateWith("we're in LA now"))
+    expect(s.sendMessage.mock.calls[0]?.[0].text).toBe(
+      'Fuso horário definido: America/Los_Angeles (21:46 agora).',
+    )
 
     // 2025-12-06 05:46 UTC is still December 5 in Los Angeles, already December 6 in Tokyo.
     await s.post({ ...updateWith('25 eur lunch'), update_id: 10 })
