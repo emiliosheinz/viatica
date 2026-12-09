@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { and, eq, gte, lte } from 'drizzle-orm'
+import postgres from 'postgres'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { createDb } from '../../src/db/client.ts'
 import { saveRates } from '../../src/db/exchange-rates.ts'
@@ -24,8 +25,8 @@ beforeAll(() => runMigrations(DATABASE_URL))
 afterEach(() => db.delete(exchangeRates).where(inTestRange))
 afterAll(() => database.close())
 
-const ratesOn = (date: string) =>
-  db
+const ratesOn = (date: string, target = db) =>
+  target
     .select({ currency: exchangeRates.currency, rateToBrl: exchangeRates.rateToBrl })
     .from(exchangeRates)
     .where(eq(exchangeRates.date, date))
@@ -61,11 +62,32 @@ describe('runDailyJob', () => {
 })
 
 describe('daily job script', () => {
+  // The script converts every pending expense in its database, so it runs against a scratch one
+  // and never touches rows a developer or running bot left in the shared database.
+  const name = `viatica_daily_${process.pid}_${Date.now()}`
+  const scratchUrl = new URL(DATABASE_URL)
+  scratchUrl.pathname = `/${name}`
+  const admin = postgres(DATABASE_URL, { max: 1, onnotice: () => {} })
+  const scratch = createDb(scratchUrl.toString())
+
+  beforeAll(async () => {
+    await admin.unsafe(`create database "${name}"`)
+    await runMigrations(scratchUrl.toString())
+  })
+  afterAll(async () => {
+    await scratch.close()
+    await admin.unsafe(`drop database if exists "${name}"`)
+    await admin.end()
+  })
+
   const script = new URL('../../src/jobs/daily.ts', import.meta.url).pathname
   // Replaces fetch in the child process, so the script runs without reaching Frankfurter.
   const stubFetch = (body: string) =>
     `data:text/javascript,${encodeURIComponent(`globalThis.fetch = async () => ${body}`)}`
-  const runScript = (fetchBody: string, env: Record<string, string> = { DATABASE_URL }) =>
+  const runScript = (
+    fetchBody: string,
+    env: Record<string, string> = { DATABASE_URL: scratchUrl.toString() },
+  ) =>
     run(process.execPath, ['--import', stubFetch(fetchBody), script], {
       env: { PATH: process.env.PATH ?? '', ...env },
       timeout: 10_000,
@@ -80,7 +102,9 @@ describe('daily job script', () => {
     const result = await runScript(`new Response(${JSON.stringify(body)})`)
 
     expect(result.code).toBe(0)
-    expect(await ratesOn('1990-03-02')).toEqual([{ currency: 'USD', rateToBrl: '5.00000000' }])
+    expect(await ratesOn('1990-03-02', scratch.db)).toEqual([
+      { currency: 'USD', rateToBrl: '5.00000000' },
+    ])
   })
 
   it('logs and exits 1 when Frankfurter fails', async () => {

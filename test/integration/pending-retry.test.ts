@@ -15,7 +15,9 @@ const { db } = database
 
 // Far from real Telegram ids and days, so cleanup never touches rows a running bot wrote.
 const telegramUserId = 9_000_000_501
-const messageIds = [9_000_000_511, 9_000_000_512, 9_000_000_513, 9_000_000_514, 9_000_000_515]
+const messageIds = [
+  9_000_000_511, 9_000_000_512, 9_000_000_513, 9_000_000_514, 9_000_000_515, 9_000_000_516,
+]
 const inTestRange = and(
   gte(exchangeRates.date, '1990-04-01'),
   lte(exchangeRates.date, '1990-04-30'),
@@ -106,6 +108,11 @@ describe('convertPendingExpenses against Postgres', () => {
       purchasedAt: '1990-04-02T15:00:00Z',
       status: 'converted',
     })
+    // Stands in for a real pending expense in the shared database: convertible, but not this run's.
+    const outsider = await insertExpense(messageIds[5] ?? 0, {
+      currency: 'EUR',
+      purchasedAt: '1990-04-02T15:00:00Z',
+    })
     const fetchRates = vi.fn(async () => Promise.reject(new Error('Frankfurter is down')))
     const convert = vi.fn((amount: number, currency: string, day: string) =>
       convertToBrl(
@@ -120,8 +127,13 @@ describe('convertPendingExpenses against Postgres', () => {
       ),
     )
 
+    // Only this test's rows: the shared database may hold real pending expenses that must stay as they are.
+    const fixtureIds = new Set(
+      [convertible, lateEvening, noRate, deleted, alreadyConverted].map((row) => row?.id),
+    )
     await convertPendingExpenses({
-      findPending: () => findPendingExpenses(db),
+      findPending: async () =>
+        (await findPendingExpenses(db)).filter((expense) => fixtureIds.has(expense.id)),
       convert,
       markConverted: (expense, conversion) => markConverted(db, expense, conversion),
     })
@@ -143,6 +155,7 @@ describe('convertPendingExpenses against Postgres', () => {
 
     expect(await reload(deleted?.id)).toEqual(deleted)
     expect(await reload(alreadyConverted?.id)).toEqual(alreadyConverted)
+    expect(await reload(outsider?.id)).toEqual(outsider)
     expect(convert).toHaveBeenCalledTimes(3)
   })
 
