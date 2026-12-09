@@ -182,3 +182,35 @@ describe('classify SET_TIMEZONE', () => {
     expect(fallback.doGenerateCalls).toHaveLength(1)
   })
 })
+
+describe('classify SET_BUDGET', () => {
+  const budget = { amount: 15000, currency: null, month: 1, year: null }
+  const setBudget: Classification = { intent: 'SET_BUDGET', items: [], budget }
+
+  it('returns the budget the model extracted', async () => {
+    const { classify } = createClassifier({
+      primary: answering(setBudget),
+      fallback: answering(help),
+    })
+
+    await expect(classify(input)).resolves.toEqual(setBudget)
+  })
+
+  it.each([
+    ['SET_BUDGET with no budget', { intent: 'SET_BUDGET', items: [] }],
+    ['SET_BUDGET with a null budget', { intent: 'SET_BUDGET', items: [], budget: null }],
+    ['HELP with a budget', { intent: 'HELP', items: [], budget }],
+    ['a month above 12', { ...setBudget, budget: { ...budget, month: 13 } }],
+    ['a zero amount', { ...setBudget, budget: { ...budget, amount: 0 } }],
+    [
+      'a currency that is not an ISO code',
+      { ...setBudget, budget: { ...budget, currency: 'reais' } },
+    ],
+  ])('uses the fallback when the primary returns %s', async (_, output) => {
+    const fallback = answering(help)
+    const { classify } = createClassifier({ primary: answering(output), fallback })
+
+    await expect(classify(input)).resolves.toEqual(help)
+    expect(fallback.doGenerateCalls).toHaveLength(1)
+  })
+})
