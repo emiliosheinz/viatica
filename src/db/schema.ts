@@ -101,6 +101,27 @@ export const exchangeRates = pgTable(
   (table) => [primaryKey({ columns: [table.date, table.currency] })],
 )
 
+/** Monthly budgets in BRL. A month's budget is the latest one effective on or before its first day. */
+export const budgets = pgTable(
+  'budgets',
+  {
+    id: integer().primaryKey().generatedAlwaysAsIdentity(),
+    monthlyAmount: numeric('monthly_amount', { precision: 14, scale: 2 }).notNull(),
+    baseCurrency: char('base_currency', { length: 3 }).notNull().default('BRL'),
+    effectiveFrom: date('effective_from').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    createdBy: integer('created_by').references(() => users.id, { onDelete: 'set null' }),
+    // The message that set it, so a redelivered message stores it once.
+    telegramUserMessageId: bigint('telegram_user_message_id', { mode: 'number' })
+      .notNull()
+      .unique(),
+  },
+  (table) => [
+    check('budgets_amount_positive', sql`${table.monthlyAmount} > 0`),
+    check('budgets_effective_from_month_start', sql`extract(day from ${table.effectiveFrom}) = 1`),
+  ],
+)
+
 export const pendingRequestType = pgEnum('pending_request_type', ['currency', 'dates'])
 
 /** A question the bot asked and is waiting on; a reply to it after expires_at is a new message. */

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from '../app.ts'
+import { BUDGET_NOT_IN_REAIS } from '../budget/budgets.ts'
 import type { NewExpense, StoredExpense } from '../db/expenses.ts'
 import type { NewPendingRequest, PendingRequest } from '../db/pending-requests.ts'
 import { CATEGORY_LABELS_PT } from '../expenses/categories.ts'
@@ -67,12 +68,14 @@ function setup({
   existing = [] as StoredExpense[],
   classification = { intent: 'NONE', items: [] } as Classification,
   classifyError,
+  storedBudget,
   pending,
   now,
 }: {
   existing?: StoredExpense[]
   classification?: Classification
   classifyError?: Error
+  storedBudget?: { monthlyAmount: string; effectiveFrom: string }
   pending?: PendingRequest
   now?: Date
 } = {}) {
@@ -104,6 +107,14 @@ function setup({
     async (_input: { chatId: number; text: string; replyToMessageId?: number }) => ({
       messageId: 777,
     }),
+  )
+  const setBudget = vi.fn(
+    async (input: {
+      amount: string
+      effectiveFrom: string
+      userId: number
+      telegramUserMessageId: number
+    }) => storedBudget ?? { monthlyAmount: input.amount, effectiveFrom: input.effectiveFrom },
   )
   const createPendingRequest = vi.fn(async (_row: NewPendingRequest) => {})
   // Mirrors the repo: the request is found only by its bot message and author, before it expires.
@@ -138,6 +149,7 @@ function setup({
       findExpensesByMessage,
       setBotMessageId,
       sendMessage,
+      setBudget,
       createPendingRequest,
       findPendingRequest,
       deletePendingRequest,
@@ -160,6 +172,7 @@ function setup({
     setBotMessageId,
     sendMessage,
     releaseUpdate,
+    setBudget,
     createPendingRequest,
     findPendingRequest,
     deletePendingRequest,
@@ -389,6 +402,98 @@ describe('createHandleMessage', () => {
 
     expect(response.status).toBe(500)
     expect(s.releaseUpdate).toHaveBeenCalledWith(9)
+  })
+})
+
+describe('SET_BUDGET', () => {
+  // The update is sent 2025-12-06 in Asia/Tokyo, the fake group timezone.
+  const budgetOf = (budget: NonNullable<Classification['budget']>): Classification => ({
+    intent: 'SET_BUDGET',
+    items: [],
+    budget,
+  })
+
+  it.each([
+    ['no month: the current local month', null, null, '2025-12-01'],
+    ['January in December: next January', 1, null, '2026-01-01'],
+    ['December in December: this month', 12, null, '2025-12-01'],
+  ])('saves the budget from %s and confirms it', async (_case, month, year, effectiveFrom) => {
+    const s = setup({
+      classification: budgetOf({ amount: 15000, currency: null, month, year }),
+    })
+
+    const response = await s.post(updateWith('a partir de janeiro nosso orçamento é 15 mil'))
+
+    expect(response.status).toBe(200)
+    expect(s.setBudget).toHaveBeenCalledWith({
+      amount: '15000.00',
+      effectiveFrom,
+      userId: ana.id,
+      telegramUserMessageId: 42,
+    })
+    expect(s.sendMessage).toHaveBeenCalledTimes(1)
+    expect(s.sendMessage.mock.calls[0]?.[0]).toMatchObject({
+      chatId: -100123,
+      replyToMessageId: 42,
+    })
+    expect(s.sendMessage.mock.calls[0]?.[0].text).toContain('R$ 15.000,00')
+    expect(s.insertExpenses).not.toHaveBeenCalled()
+  })
+
+  it('starts from the local month when it differs from the UTC one', async () => {
+    const s = setup({
+      classification: budgetOf({ amount: 15000, currency: null, month: null, year: null }),
+    })
+    // 2026-01-31 20:00 UTC is already February 1 in Asia/Tokyo.
+    await s.post({
+      update_id: 9,
+      message: {
+        message_id: 42,
+        date: 1_769_889_600,
+        chat: { id: -100123, type: 'supergroup' },
+        from: { id: 555, is_bot: false },
+        text: 'orçamento 15 mil',
+      },
+    })
+
+    expect(s.setBudget).toHaveBeenCalledWith(
+      expect.objectContaining({ effectiveFrom: '2026-02-01' }),
+    )
+  })
+
+  it('confirms the stored budget when a redelivery reads the message differently', async () => {
+    const s = setup({
+      classification: budgetOf({ amount: 16000, currency: null, month: null, year: null }),
+      storedBudget: { monthlyAmount: '15000.00', effectiveFrom: '2026-01-01' },
+    })
+
+    await s.post(updateWith('orçamento 15 mil a partir de janeiro'))
+
+    expect(s.sendMessage.mock.calls[0]?.[0].text).toBe(
+      'Orçamento de R$ 15.000,00 por mês a partir de janeiro de 2026.',
+    )
+  })
+
+  it('accepts a budget stated in reais', async () => {
+    const s = setup({
+      classification: budgetOf({ amount: 9000, currency: 'BRL', month: null, year: null }),
+    })
+
+    await s.post(updateWith('orçamento 9 mil reais'))
+
+    expect(s.setBudget).toHaveBeenCalledTimes(1)
+  })
+
+  it('asks for reais and saves nothing for a budget in another currency', async () => {
+    const s = setup({
+      classification: budgetOf({ amount: 3000, currency: 'EUR', month: null, year: null }),
+    })
+
+    await s.post(updateWith('our budget is 3000 euros'))
+
+    expect(s.setBudget).not.toHaveBeenCalled()
+    expect(s.sendMessage).toHaveBeenCalledTimes(1)
+    expect(s.sendMessage.mock.calls[0]?.[0].text).toBe(BUDGET_NOT_IN_REAIS)
   })
 })
 

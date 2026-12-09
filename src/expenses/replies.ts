@@ -20,7 +20,8 @@ export const CURRENCY_QUESTION = 'Qual moeda? Reais, euros, dólares…'
 
 const money = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
-const formatAmount = (amount: string) => money.format(Number(amount))
+/** A decimal string in Brazilian notation ('15000.5' -> '15.000,50'). */
+export const formatAmount = (amount: string) => money.format(Number(amount))
 
 function confirmationLine(row: ReplyRow): string {
   const label = CATEGORY_LABELS_PT[row.category]
