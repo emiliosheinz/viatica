@@ -1,4 +1,5 @@
 import { BUDGET_NOT_IN_REAIS, budgetSetReply, budgetStart } from '../budget/budgets.ts'
+import { type Balance, balanceReply } from '../budget/daily-limit.ts'
 import type { NewPendingRequest, PendingRequest } from '../db/pending-requests.ts'
 import { addExpenses, confirmExpenses, type ExpenseItem } from '../expenses/add-expenses.ts'
 import { parseCurrencyReply, parseSimple } from '../expenses/parse-simple.ts'
@@ -31,6 +32,8 @@ type Deps = AddExpensesDeps & {
   deletePendingRequest: (
     query: Pick<PendingRequest, 'telegramBotMessageId' | 'userId'>,
   ) => Promise<void>
+  /** Today's and the month's balance; null when the month has no budget. Unwired, GET_BALANCE is ignored. */
+  getBalance?: () => Promise<Balance | null>
 }
 
 type ClockedDeps = Deps & { now: () => Date }
@@ -84,6 +87,14 @@ export function createHandleMessage({
       await deps.sendMessage({
         chatId: message.chatId,
         text: HELP,
+        replyToMessageId: message.messageId,
+      })
+      return
+    }
+    if (classification.intent === 'GET_BALANCE' && deps.getBalance) {
+      await deps.sendMessage({
+        chatId: message.chatId,
+        text: balanceReply(await deps.getBalance()),
         replyToMessageId: message.messageId,
       })
       return

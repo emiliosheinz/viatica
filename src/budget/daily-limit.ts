@@ -41,19 +41,43 @@ export function balanceLine(balance: DailyBalance | null) {
   return `Restam hoje: ${reais(balance.leftToday)}`
 }
 
+type BalanceDeps = {
+  getTimezone: () => Promise<string>
+  getBudgetForMonth: (monthStart: string) => Promise<{ monthlyAmount: string } | null>
+  findMonthExpenses: (monthStart: string, monthEnd: string) => Promise<Allocatable[]>
+}
+
+/** Today's balance plus what is left of the month budget (cents, negative when over budget). */
+export type Balance = { day: DailyBalance; monthLeft: number }
+
 /** The balance of the local day `now` falls on, or null when that month has no budget. */
-export async function getDailyBalance(
-  deps: {
-    getTimezone: () => Promise<string>
-    getBudgetForMonth: (monthStart: string) => Promise<{ monthlyAmount: string } | null>
-    findMonthExpenses: (monthStart: string, monthEnd: string) => Promise<Allocatable[]>
-  },
-  now: Date,
-) {
+export async function getBalance(deps: BalanceDeps, now: Date): Promise<Balance | null> {
   const today = localDay(now, await deps.getTimezone())
   const { monthStart, monthEnd } = monthBounds(today)
   const budget = await deps.getBudgetForMonth(monthStart)
   if (!budget) return null
   const expenses = await deps.findMonthExpenses(monthStart, monthEnd)
-  return computeDailyBalance({ budget: budget.monthlyAmount, expenses, today })
+  const allocated = expenses.reduce(
+    (total, expense) => total + allocate(expense, monthStart, monthEnd),
+    0,
+  )
+  return {
+    day: computeDailyBalance({ budget: budget.monthlyAmount, expenses, today }),
+    monthLeft: toCents(budget.monthlyAmount) - allocated,
+  }
+}
+
+/** Today's balance alone, for confirmations; null when that month has no budget. */
+export async function getDailyBalance(deps: BalanceDeps, now: Date) {
+  return (await getBalance(deps, now))?.day ?? null
+}
+
+/** The answer to 'how much is left?': today's line, then the month's. */
+export function balanceReply(balance: Balance | null) {
+  if (balance === null) return balanceLine(null)
+  const month =
+    balance.monthLeft < 0
+      ? `Orçamento do mês excedido em ${reais(balance.monthLeft)}`
+      : `Restam no mês: ${reais(balance.monthLeft)}`
+  return `${balanceLine(balance.day)}\n${month}`
 }
