@@ -1,24 +1,57 @@
+import { createAnthropic } from '@ai-sdk/anthropic'
+import { createGoogleGenerativeAI } from '@ai-sdk/google'
 import { serve } from '@hono/node-server'
 import { createApp } from './app.ts'
+import { createHandleMessage } from './bot/handle-message.ts'
 import { createDb } from './db/client.ts'
+import { findRate, saveRates } from './db/exchange-rates.ts'
+import { findExpensesByMessage, insertExpenses, setBotMessageId } from './db/expenses.ts'
+import { getTimezone } from './db/settings.ts'
 import { claimUpdate, releaseUpdate } from './db/updates.ts'
 import { findUserByTelegramId } from './db/users.ts'
 import { parseEnv } from './env.ts'
+import { convertToBrl } from './fx/convert.ts'
+import { fetchRates } from './fx/frankfurter.ts'
+import { createClassifier } from './llm/classify.ts'
+import { createTelegramClient } from './telegram/client.ts'
+
+const PRIMARY_MODEL = 'claude-haiku-5-5'
+const FALLBACK_MODEL = 'gemini-3.5-flash-lite'
 
 const env = parseEnv(process.env)
 const database = createDb(env.DATABASE_URL)
+const { db } = database
+const telegram = createTelegramClient({ token: env.TELEGRAM_BOT_TOKEN })
+const { classify } = createClassifier({
+  primary: createAnthropic({ apiKey: env.ANTHROPIC_API_KEY })(PRIMARY_MODEL),
+  fallback: createGoogleGenerativeAI({ apiKey: env.GOOGLE_GENERATIVE_AI_API_KEY })(FALLBACK_MODEL),
+})
+const handleMessage = createHandleMessage({
+  classify,
+  getTimezone: () => getTimezone(db),
+  sendMessage: telegram.sendMessage,
+  convert: (amount, currency, day) =>
+    convertToBrl(
+      {
+        findRate: (rateCurrency, rateDay) => findRate(db, rateCurrency, rateDay),
+        saveRates: (rows) => saveRates(db, rows),
+        fetchRates: (date) => fetchRates(date),
+      },
+      amount,
+      currency,
+      day,
+    ),
+  insertExpenses: (rows) => insertExpenses(db, rows),
+  findExpensesByMessage: (messageId) => findExpensesByMessage(db, messageId),
+  setBotMessageId: (ids, botMessageId) => setBotMessageId(db, ids, botMessageId),
+})
 const app = createApp({
   pingDb: database.ping,
   webhookSecret: env.TELEGRAM_WEBHOOK_SECRET,
   findUser: (telegramUserId) => findUserByTelegramId(database.db, telegramUserId),
   claimUpdate: (updateId) => claimUpdate(database.db, updateId),
   releaseUpdate: (updateId) => releaseUpdate(database.db, updateId),
-  // ponytail: logs only until the add-expense flow (#14) handles messages.
-  handleMessage: async ({ user, message }) => {
-    console.log(
-      `webhook: ${message.kind} ${message.messageId} in chat ${message.chatId} from user ${user.id}`,
-    )
-  },
+  handleMessage,
 })
 
 const server = serve({ fetch: app.fetch, port: env.PORT }, ({ port }) => {
