@@ -47,6 +47,7 @@ describe('parseSimple', () => {
     ['an empty message', ''],
     ['a second currency word', '25 eur lunch dollars'],
     ['a weekday', '25 eur lunch sexta'],
+    ['an English weekday', '25 eur lunch friday'],
     ['a relative date', '25 eur lunch last week'],
     ['an unknown word beside a keyword', 'almoço com amigos 80 reais'],
     ['only connectors', '25 eur de'],
