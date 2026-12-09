@@ -3,6 +3,7 @@ import { z } from 'zod'
 const envSchema = z.object({
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
   PORT: z.coerce.number().int().positive().default(3000),
+  TELEGRAM_BOT_TOKEN: z.string().trim().min(1),
 })
 
 export type Env = z.infer<typeof envSchema>
