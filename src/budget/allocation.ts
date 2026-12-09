@@ -22,7 +22,8 @@ function dayNumber(day: string) {
   return time / MS_PER_DAY
 }
 
-function toCents(amount: string) {
+/** Cents of a decimal amount string with at most two decimals ('12.5' is 1250). */
+export function toCents(amount: string) {
   const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(amount)
   if (!match) throw new RangeError(`Not an amount with at most two decimals: ${amount}`)
   return Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0'))
