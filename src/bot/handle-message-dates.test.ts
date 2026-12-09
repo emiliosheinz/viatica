@@ -398,3 +398,100 @@ describe('answering the currency question when the period is vague too', () => {
     })
   })
 })
+
+describe('a dates answer whose original lost its currency', () => {
+  const replyAt = askedAt + 120
+  const datesQuestion = (originalMessage: string): PendingRequest => ({
+    id: 5,
+    userId: ana.id,
+    type: 'dates',
+    originalMessage,
+    originalSentAt: new Date(askedAt * 1000),
+    telegramBotMessageId: 777,
+    expiresAt: new Date((askedAt + 600) * 1000),
+    createdAt: new Date(askedAt * 1000),
+  })
+  const noCurrency: Classification = {
+    intent: 'ADD_EXPENSE',
+    items: [{ ...stay, currency: null }],
+  }
+
+  it('takes the currency noted by the earlier currency answer', async () => {
+    const s = setup({
+      pending: datesQuestion('Airbnb abril 3000 (EUR)'),
+      classification: noCurrency,
+      now: new Date(replyAt * 1000),
+    })
+
+    await s.post(updateWith('20/04 a 30/04', 50, replyAt, 777))
+
+    const rows = s.inserted[0] ?? []
+    expect(rows.map((row) => [row.originalCurrency, row.usageStart, row.usageEnd])).toEqual([
+      ['EUR', '2026-04-20', '2026-04-30'],
+    ])
+  })
+
+  it('asks for the currency again instead of dropping the expense', async () => {
+    const s = setup({
+      pending: datesQuestion('Airbnb abril 3000'),
+      classification: noCurrency,
+      now: new Date(replyAt * 1000),
+    })
+
+    await s.post(updateWith('20/04 a 30/04', 50, replyAt, 777))
+
+    expect(s.insertExpenses).not.toHaveBeenCalled()
+    expect(s.sendMessage).toHaveBeenCalledWith({
+      chatId: -100123,
+      text: 'Qual moeda? Reais, euros, dólares…',
+      replyToMessageId: 50,
+    })
+    expect(s.createPendingRequest).toHaveBeenCalledWith({
+      userId: ana.id,
+      type: 'currency',
+      originalMessage: 'Airbnb abril 3000',
+      telegramBotMessageId: 777,
+      originalSentAt: new Date(askedAt * 1000),
+      expiresAt: new Date((replyAt + 600) * 1000),
+    })
+    expect(s.deletePendingRequest).toHaveBeenCalledWith({
+      telegramBotMessageId: 777,
+      userId: ana.id,
+    })
+  })
+})
+
+describe('a redelivered dated expense replying to a currency question', () => {
+  it('leaves the currency question open', async () => {
+    const currencyQuestion: PendingRequest = {
+      id: 6,
+      userId: ana.id,
+      type: 'currency',
+      originalMessage: 'lunch 30',
+      originalSentAt: new Date(askedAt * 1000),
+      telegramBotMessageId: 777,
+      expiresAt: new Date((askedAt + 600) * 1000),
+      createdAt: new Date(askedAt * 1000),
+    }
+    const stored = {
+      id: 1,
+      itemIndex: 0,
+      telegramBotMessageId: 900,
+      originalAmount: '50.00',
+      originalCurrency: 'BRL',
+      baseAmount: '50.00',
+      conversionStatus: 'converted',
+      category: 'food',
+      description: 'jantar',
+    } as StoredExpense
+    const s = setup({
+      pending: currencyQuestion,
+      existing: [stored],
+      classification: { intent: 'NONE', items: [] },
+    })
+
+    await s.post(updateWith('jantar 20/04 50 reais', 50, askedAt + 120, 777))
+
+    expect(s.deletePendingRequest).not.toHaveBeenCalled()
+  })
+})

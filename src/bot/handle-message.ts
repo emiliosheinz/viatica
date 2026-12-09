@@ -64,15 +64,14 @@ export function createHandleMessage({
     if (stored.length > 0) {
       await confirmExpenses(deps, message, stored)
       // An answer that completed an expense may have crashed before closing its question.
-      if (
-        message.replyToMessageId !== undefined &&
-        (parseCurrencyReply(message.text) ||
-          parseDatesReply(message.text, message.sentAt.toISOString().slice(0, 10)))
-      ) {
-        await deps.deletePendingRequest({
-          telegramBotMessageId: message.replyToMessageId,
-          userId: user.id,
-        })
+      const answered = answeredType(message.text, message.sentAt)
+      if (message.replyToMessageId !== undefined && answered) {
+        const question = { telegramBotMessageId: message.replyToMessageId, userId: user.id }
+        // Only a question of the kind the reply answers; a dated expense replying to a currency
+        // question was stored as its own expense and leaves that question open.
+        if (await deps.findPendingRequest({ ...question, type: answered, at: message.sentAt })) {
+          await deps.deletePendingRequest(question)
+        }
       }
       return
     }
@@ -182,6 +181,16 @@ async function classifyOrLog(deps: ClockedDeps, text: string, timezone: string, 
   }
 }
 
+/** The kind of question a reply answers, judged by its text alone; the day only decides parseability. */
+function answeredType(text: string, sentAt: Date): PendingRequest['type'] | undefined {
+  if (parseCurrencyReply(text)) return 'currency'
+  if (parseDatesReply(text, sentAt.toISOString().slice(0, 10))) return 'dates'
+  return undefined
+}
+
+// The currency of a currency answer, appended to the original text when the dates are asked next.
+const NOTED_CURRENCY = / \(([A-Z]{3})\)$/
+
 /** Saves nothing yet: asks once for what the message lacks (currency or dates) and waits for the reply. */
 async function ask(
   deps: ClockedDeps,
@@ -248,11 +257,13 @@ async function answerDatesQuestion(
       if (!period) return undefined
       return (items) => {
         const anyUnclear = items.some(hasUnclearPeriod)
-        return items.map((item) =>
-          (anyUnclear ? hasUnclearPeriod(item) : !item.usageStart)
+        const noted = NOTED_CURRENCY.exec(request.originalMessage)?.[1] ?? null
+        return items.map((item) => {
+          const dated = (anyUnclear ? hasUnclearPeriod(item) : !item.usageStart)
             ? { ...item, ...period, periodVague: false }
-            : item,
-        )
+            : item
+          return { ...dated, currency: dated.currency ?? noted }
+        })
       }
     },
   })
@@ -300,7 +311,16 @@ async function completeQuestion(
   if (!classification) return true
   if (classification.intent === 'ADD_EXPENSE') {
     const items = complete(classification.items)
-    if (followUp && items.some(hasUnclearPeriod)) {
+    if (items.some((item) => item.currency === null)) {
+      // The re-classified text lost the currency; ask again rather than drop the expense.
+      await ask(deps, {
+        userId,
+        message,
+        type: 'currency',
+        text: CURRENCY_QUESTION,
+        original: { message: request.originalMessage, sentAt: originalSentAt },
+      })
+    } else if (followUp && items.some(hasUnclearPeriod)) {
       await ask(deps, {
         userId,
         message,
