@@ -1,5 +1,5 @@
 {
-  "id": "1dc76403-b775-47b3-bee8-66f62028b742",
+  "id": "04f0ce38-b771-4ed2-86f0-86ceaaf51fd2",
   "prevId": "aff68681-acf6-40e9-b01c-71e5ee573570",
   "version": "7",
   "dialect": "postgresql",
@@ -269,6 +269,12 @@
         "original_message": {
           "name": "original_message",
           "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "original_sent_at": {
+          "name": "original_sent_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true
         },

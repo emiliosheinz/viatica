@@ -19,6 +19,8 @@ type Deps = AddExpensesDeps & {
   ) => Promise<void>
 }
 
+type ClockedDeps = Deps & { now: () => Date }
+
 const PENDING_REQUEST_TTL_MS = 10 * 60 * 1000
 
 /**
@@ -27,7 +29,14 @@ const PENDING_REQUEST_TTL_MS = 10 * 60 * 1000
  * A classifier failure is logged and the message dropped; every other error bubbles so the webhook
  * answers 500 and Telegram redelivers.
  */
-export function createHandleMessage(deps: Deps) {
+export function createHandleMessage({
+  now = () => new Date(),
+  ...rest
+}: Deps & {
+  /** The server clock; tests pass a fixed one. */
+  now?: () => Date
+}) {
+  const deps = { ...rest, now }
   return async ({ user, message }: { user: { id: number }; message: TelegramMessage }) => {
     if (message.kind === 'edited') return
 
@@ -79,7 +88,7 @@ export function createHandleMessage(deps: Deps) {
   }
 }
 
-async function classifyOrLog(deps: Deps, text: string, timezone: string, now = new Date()) {
+async function classifyOrLog(deps: ClockedDeps, text: string, timezone: string, now = deps.now()) {
   try {
     return await deps.classify({ text, now, timezone })
   } catch (error) {
@@ -90,7 +99,7 @@ async function classifyOrLog(deps: Deps, text: string, timezone: string, now = n
 }
 
 /** Saves nothing yet: asks once for the currency of every item missing one and waits for the reply. */
-async function askCurrency(deps: Deps, input: { userId: number; message: TelegramMessage }) {
+async function askCurrency(deps: ClockedDeps, input: { userId: number; message: TelegramMessage }) {
   const { userId, message } = input
   const { messageId } = await deps.sendMessage({
     chatId: message.chatId,
@@ -102,7 +111,12 @@ async function askCurrency(deps: Deps, input: { userId: number; message: Telegra
     type: 'currency',
     originalMessage: message.text,
     telegramBotMessageId: messageId,
-    expiresAt: new Date(message.sentAt.getTime() + PENDING_REQUEST_TTL_MS),
+    originalSentAt: message.sentAt,
+    // A redelivery handled after the window would ask a question that is already closed, so the
+    // window starts when the question is asked, not when the expense was sent.
+    expiresAt: new Date(
+      Math.max(message.sentAt.getTime(), deps.now().getTime()) + PENDING_REQUEST_TTL_MS,
+    ),
   })
 }
 
@@ -113,7 +127,7 @@ async function askCurrency(deps: Deps, input: { userId: number; message: Telegra
  * handled as a new message.
  */
 async function answerCurrencyQuestion(
-  deps: Deps,
+  deps: ClockedDeps,
   input: { userId: number; message: TelegramMessage; timezone: string },
 ) {
   const { userId, message, timezone } = input
@@ -128,8 +142,7 @@ async function answerCurrencyQuestion(
   })
   if (!request) return false
 
-  // expires_at is the original message's time plus the TTL (askCurrency), so this is when it was sent.
-  const originalSentAt = new Date(request.expiresAt.getTime() - PENDING_REQUEST_TTL_MS)
+  const { originalSentAt } = request
   // The request stays open when the classifier is down, so another reply can still complete it.
   const classification = await classifyOrLog(
     deps,

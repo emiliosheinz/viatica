@@ -68,11 +68,13 @@ function setup({
   classification = { intent: 'NONE', items: [] } as Classification,
   classifyError,
   pending,
+  now,
 }: {
   existing?: StoredExpense[]
   classification?: Classification
   classifyError?: Error
   pending?: PendingRequest
+  now?: Date
 } = {}) {
   const inserted: NewExpense[][] = []
   const classify = vi.fn(async (_input: { text: string; now: Date; timezone: string }) => {
@@ -139,6 +141,7 @@ function setup({
       createPendingRequest,
       findPendingRequest,
       deletePendingRequest,
+      ...(now && { now: () => now }),
     }),
   })
   const post = (body: unknown) =>
@@ -302,6 +305,7 @@ describe('createHandleMessage', () => {
 
   it('stores nothing and asks once for the currency when an item has none', async () => {
     const s = setup({
+      now: new Date((1_765_000_000 + 30) * 1000),
       classification: {
         intent: 'ADD_EXPENSE',
         items: [
@@ -328,8 +332,27 @@ describe('createHandleMessage', () => {
       type: 'currency',
       originalMessage: 'lunch 25 and taxi 30',
       telegramBotMessageId: 777,
-      expiresAt: new Date((1_765_000_000 + 600) * 1000),
+      originalSentAt: new Date(1_765_000_000 * 1000),
+      // Ten minutes from when the question is asked.
+      expiresAt: new Date((1_765_000_000 + 30 + 600) * 1000),
     })
+  })
+
+  it('opens the question window when it is asked if the message is handled late', async () => {
+    const handledAt = (1_765_000_000 + 20 * 60) * 1000
+    const s = setup({
+      now: new Date(handledAt),
+      classification: { intent: 'ADD_EXPENSE', items: [{ ...lunchItem, currency: null }] },
+    })
+
+    await s.post(updateWith('lunch 25'))
+
+    expect(s.createPendingRequest).toHaveBeenCalledWith(
+      expect.objectContaining({
+        originalSentAt: new Date(1_765_000_000 * 1000),
+        expiresAt: new Date(handledAt + 600_000),
+      }),
+    )
   })
 
   it('returns 200 and keeps the claim when classify rejects, without logging the text', async () => {
@@ -377,6 +400,7 @@ describe('answering the currency question', () => {
     userId: ana.id,
     type: 'currency',
     originalMessage: 'lunch 30 and taxi 12 usd',
+    originalSentAt: new Date(askedAt * 1000),
     telegramBotMessageId: 777,
     expiresAt: new Date((askedAt + 600) * 1000),
     createdAt: new Date(askedAt * 1000),
@@ -415,6 +439,18 @@ describe('answering the currency question', () => {
     expect(s.sendMessage).toHaveBeenCalledTimes(1)
     expect(s.sendMessage.mock.calls[0]?.[0]).toMatchObject({ replyToMessageId: reply })
     expect(s.sendMessage.mock.calls[0]?.[0].text).toContain('Registrado: 30,00 EUR')
+  })
+
+  it('dates the expense by the original message when the window opened late', async () => {
+    const lateQuestion = { ...question, expiresAt: new Date((askedAt + 30 * 60) * 1000) }
+    const s = setup({ pending: lateQuestion, classification: original })
+
+    await s.post(answer('euros', askedAt + 25 * 60))
+
+    const rows = s.inserted[0] ?? []
+    expect(rows).toHaveLength(2)
+    expect(rows.every((row) => row.purchasedAt.getTime() === askedAt * 1000)).toBe(true)
+    expect(s.classify.mock.calls[0]?.[0].now).toEqual(new Date(askedAt * 1000))
   })
 
   it('completes the expense with a bare ISO code', async () => {

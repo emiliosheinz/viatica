@@ -32,6 +32,7 @@ beforeEach(async () => {
     userId,
     type: 'currency',
     originalMessage: 'lunch 30',
+    originalSentAt: new Date('2026-12-09T12:00:00.000Z'),
     telegramBotMessageId: botMessageId,
     expiresAt,
   })
@@ -93,6 +94,7 @@ describe('pending_requests', () => {
         userId,
         type: 'currency',
         originalMessage: 'dinner 40',
+        originalSentAt: new Date('2026-12-09T12:00:00.000Z'),
         telegramBotMessageId: botMessageId,
         expiresAt,
       }),

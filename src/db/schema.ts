@@ -111,6 +111,8 @@ export const pendingRequests = pgTable('pending_requests', {
     .references(() => users.id, { onDelete: 'cascade' }),
   type: pendingRequestType().notNull(),
   originalMessage: text('original_message').notNull(),
+  // When the question's message was sent; the expense it completes is dated by it.
+  originalSentAt: timestamp('original_sent_at', { withTimezone: true }).notNull(),
   telegramBotMessageId: bigint('telegram_bot_message_id', { mode: 'number' }).notNull().unique(),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),

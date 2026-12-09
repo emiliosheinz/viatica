@@ -4,6 +4,7 @@ CREATE TABLE "pending_requests" (
 	"user_id" integer NOT NULL,
 	"type" "pending_request_type" NOT NULL,
 	"original_message" text NOT NULL,
+	"original_sent_at" timestamp with time zone NOT NULL,
 	"telegram_bot_message_id" bigint NOT NULL,
 	"expires_at" timestamp with time zone NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
