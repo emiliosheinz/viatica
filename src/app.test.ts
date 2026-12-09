@@ -198,7 +198,7 @@ describe('POST /telegram/webhook', () => {
   })
 
   it('returns 500 when the user lookup fails, so Telegram retries', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     const { post, handleMessage } = setup({
       findUser: async () => {
         throw new Error('connection refused')
@@ -208,6 +208,7 @@ describe('POST /telegram/webhook', () => {
     const response = await post(update)
 
     expect(response.status).toBe(500)
+    expect(error).toHaveBeenCalled()
     expect(handleMessage).not.toHaveBeenCalled()
   })
 })

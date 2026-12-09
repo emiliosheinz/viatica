@@ -11,7 +11,7 @@ const groupMessage = {
 
 describe('parseUpdate', () => {
   it('normalizes a group text message', () => {
-    expect(parseUpdate({ update_id: 9, message: groupMessage })).toEqual({
+    expect(parseUpdate({ update_id: 9, message: groupMessage })).toStrictEqual({
       updateId: 9,
       kind: 'message',
       messageId: 42,
@@ -52,6 +52,10 @@ describe('parseUpdate', () => {
     [
       'a private chat',
       { update_id: 9, message: { ...groupMessage, chat: { id: 555, type: 'private' } } },
+    ],
+    [
+      'a channel chat',
+      { update_id: 9, message: { ...groupMessage, chat: { id: -100, type: 'channel' } } },
     ],
     [
       'a channel post',
