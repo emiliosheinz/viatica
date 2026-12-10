@@ -12,6 +12,8 @@ describe('parseStayReply with the outbound day known', () => {
     ['2 semanas', '2027-01-29'],
     ['uma semana', '2027-01-22'],
     ['40 dias', '2027-02-24'],
+    ['quinze dias', '2027-01-30'],
+    ['sete meses', '2027-08-15'],
     ['um ano', '2028-01-15'],
     ['até 10/04', '2027-04-10'],
     ['10/04', '2027-04-10'],

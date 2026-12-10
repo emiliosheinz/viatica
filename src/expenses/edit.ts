@@ -81,9 +81,13 @@ export function editedFields(
       (changes.duration ? stayEnd(usageStart, changes.duration) : null) ??
       (singleDay ? usageStart : usage.usageEnd)
     const stated = statedUsage({ usageStart, usageEnd })
-    // A period spanning days (a stay, a flight's stay) never shrinks to end on or before its start.
+    // A new end or length alone never shrinks a period spanning days to end on or before its start;
+    // a correction naming the start too ('foi só dia 20/04') still moves it.
     const collapses =
-      usage.usageEnd > usage.usageStart && stated && stated.usageEnd <= stated.usageStart
+      !changes.usageStart &&
+      usage.usageEnd > usage.usageStart &&
+      stated &&
+      stated.usageEnd <= stated.usageStart
     usage = stated && !collapses ? stated : usage
   }
   // Reais charged for a foreign-currency expense correct its rate, never its currency.

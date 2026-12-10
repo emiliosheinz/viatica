@@ -85,6 +85,7 @@ describe('classify flights', () => {
     expect(call).toContain('flight: true only when the item is an air ticket itself')
     expect(call).toContain('flight extras (baggage, seat, travel insurance, fees)')
     expect(call).toContain('never compute an end date from it')
+    expect(call).toContain("the outbound flight's usageEnd is the return flight's day")
     expect(call).toContain('a new length of the stay counted from its start')
   })
 })

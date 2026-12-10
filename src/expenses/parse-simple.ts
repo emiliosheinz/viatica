@@ -190,9 +190,16 @@ const NUMBER_WORDS: Record<string, number> = {
   quatro: 4,
   cinco: 5,
   seis: 6,
+  sete: 7,
+  oito: 8,
+  nove: 9,
+  dez: 10,
+  quinze: 15,
+  vinte: 20,
+  trinta: 30,
 }
 const DURATION =
-  /(?<![\d/])(\d{1,3}|um|uma|dois|duas|tres|quatro|cinco|seis)\s+(dias?|semanas?|mes|meses|anos?|days?|weeks?|months?|years?)\b/g
+  /(?<![\d/])(\d{1,3}|um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|quinze|vinte|trinta)\s+(dias?|semanas?|mes|meses|anos?|days?|weeks?|months?|years?)\b/g
 const DURATION_UNIT: Record<string, Duration['unit']> = {
   di: 'day',
   da: 'day',

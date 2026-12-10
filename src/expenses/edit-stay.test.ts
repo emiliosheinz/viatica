@@ -59,6 +59,18 @@ describe('correcting the stay of a flight', () => {
     expect(usageOf(editedFields(flight(), changes, tz))).toEqual(['2027-01-15', '2027-04-15'])
   })
 
+  it('still moves a stay to the one day a correction names with its start', () => {
+    const lodging = flight({
+      category: 'lodging',
+      usageStart: '2027-04-20',
+      usageEnd: '2027-04-25',
+    })
+
+    expect(
+      usageOf(editedFields(lodging, { usageStart: '2027-04-20', usageEnd: '2027-04-20' }, tz)),
+    ).toEqual(['2027-04-20', '2027-04-20'])
+  })
+
   it('gives a flight stored on its outbound day the stay a correction states', () => {
     const legacy = flight({ usageEnd: '2027-01-15' })
 
