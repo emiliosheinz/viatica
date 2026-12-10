@@ -315,24 +315,30 @@ async function editExpense(
 async function applyEditedMessage(deps: ClockedDeps, message: TelegramMessage) {
   const { updateExpense } = deps
   if (!updateExpense) return
-  const linked = (await deps.findExpensesByMessage(message.messageId))
+  // Deleted rows still hold their item's position in the message.
+  const rows = await deps.findExpensesByMessage(message.messageId)
+  const live = rows
     .filter((row) => row.deletedAt === null)
     .sort((a, b) => a.itemIndex - b.itemIndex)
-  if (linked.length === 0) return
+  if (live.length === 0) return
 
   const reply = (text: string) =>
     deps.sendMessage({ chatId: message.chatId, text, replyToMessageId: message.messageId })
   const timezone = await deps.getTimezone()
-  const items = await extractItems(deps, message, timezone)
-  if (!items) return
-  if (items.length !== linked.length) {
+  const extracted = await extractItems(deps, message, timezone)
+  if (!extracted) return
+  const { items, byClassifier } = extracted
+  if (items.length !== rows.length) {
     await reply(EDIT_NOT_APPLIED)
     return
   }
 
-  const edits = linked
-    .map((expense, i) => {
-      const changes = changesFromItem(expense, items[i] as ExpenseItem, timezone)
+  const edits = live
+    .map((expense) => {
+      const changes = changesFromItem(expense, items[expense.itemIndex] as ExpenseItem, timezone)
+      // The classifier rewords descriptions and may pick another category on every run, so only
+      // the simple parser's deterministic reading may change them.
+      if (byClassifier) Object.assign(changes, { category: null, description: null })
       return { expense, fields: editedFields(expense, changes, timezone) }
     })
     .filter(({ expense, fields }) => !isUnchanged(expense, fields))
@@ -362,16 +368,21 @@ async function applyEditedMessage(deps: ClockedDeps, message: TelegramMessage) {
 }
 
 /** The expense items of a message, by the simple parser or else the classifier, dated by its original send time; undefined when the classifier fails. */
-async function extractItems(deps: ClockedDeps, message: TelegramMessage, timezone: string) {
+async function extractItems(
+  deps: ClockedDeps,
+  message: TelegramMessage,
+  timezone: string,
+): Promise<{ items: ExpenseItem[]; byClassifier: boolean } | undefined> {
   const simple = parseSimple(message.text)
-  if (simple) return [{ ...simple, date: null }] satisfies ExpenseItem[]
+  if (simple) return { items: [{ ...simple, date: null }], byClassifier: false }
   const classification = await classifyOrLog(deps, {
     text: message.text,
     timezone,
     now: message.sentAt,
   })
   if (!classification) return undefined
-  return classification.intent === 'ADD_EXPENSE' ? classification.items : []
+  const items = classification.intent === 'ADD_EXPENSE' ? classification.items : []
+  return { items, byClassifier: true }
 }
 
 /** The kind of question a reply answers, judged by its text alone; the day only decides parseability. */

@@ -154,7 +154,13 @@ describe('editing the original message', () => {
       classification: {
         intent: 'ADD_EXPENSE',
         items: [
-          { amount: 30, currency: null, category: 'food', description: 'almoço', date: null },
+          {
+            amount: 30,
+            currency: null,
+            category: 'other',
+            description: 'almoço de ontem',
+            date: '2026-12-08',
+          },
         ],
       },
     })
@@ -164,8 +170,16 @@ describe('editing the original message', () => {
     expect(classify).toHaveBeenCalledWith(
       expect.objectContaining({ now: new Date(sentAt * 1000), timezone: 'America/Sao_Paulo' }),
     )
-    // No currency in the edited text keeps the stored one.
-    expect(updates[0]?.changes).toMatchObject({ originalAmount: '30.00', originalCurrency: 'BRL' })
+    // No currency keeps the stored one; the classifier's wording keeps the stored category and description.
+    expect(updates[0]?.changes).toMatchObject({
+      originalAmount: '30.00',
+      originalCurrency: 'BRL',
+      category: 'food',
+      description: 'almoço',
+      purchasedAt: new Date('2026-12-08T12:00:00Z'),
+      usageStart: '2026-12-08',
+      usageEnd: '2026-12-08',
+    })
   })
 
   it('does nothing for an edited message that created no expense', async () => {
@@ -227,5 +241,47 @@ describe('editing the original message', () => {
     await post(editedMessage('almoço 25 reais'))
 
     expect(updates).toHaveLength(1)
+  })
+
+  it('matches items by their position in the message when a sibling was deleted', async () => {
+    const deleted = expense({ id: 6, itemIndex: 0, deletedAt: new Date() })
+    const live = expense({ id: 7, itemIndex: 1, description: 'uber', category: 'transport' })
+    const { post, updates } = setup({
+      linked: [deleted, live],
+      classification: {
+        intent: 'ADD_EXPENSE',
+        items: [
+          { amount: 15, currency: 'BRL', category: 'food', description: 'almoço', date: null },
+          { amount: 12, currency: 'BRL', category: 'transport', description: 'uber', date: null },
+        ],
+      },
+    })
+
+    await post(editedMessage('almoço 15 e uber 12 reais'))
+
+    expect(updates).toEqual([
+      { id: 7, changes: expect.objectContaining({ originalAmount: '12.00' }) },
+    ])
+  })
+
+  it('suggests a reply-edit when the text is no longer an expense', async () => {
+    const { post, sendMessage, updates } = setup({ classification: { intent: 'NONE', items: [] } })
+
+    await post(editedMessage('deixa pra lá'))
+
+    expect(updates).toEqual([])
+    expect(sendMessage.mock.calls[0]?.[0].text).toMatch(/^Não consegui aplicar essa edição/)
+  })
+
+  it('does nothing when the classifier fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { post, sendMessage, updates, classify } = setup()
+    classify.mockRejectedValueOnce(new Error('overloaded'))
+
+    await post(editedMessage('almoço de ontem foi 30'))
+
+    expect(updates).toEqual([])
+    expect(sendMessage).not.toHaveBeenCalled()
+    vi.restoreAllMocks()
   })
 })
