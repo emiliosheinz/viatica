@@ -61,12 +61,27 @@ export function chooseExpenseQuestion(
     usageStart: string
   })[],
 ) {
-  const lines = rows.map((row, i) => {
-    const day = `${row.usageStart.slice(8, 10)}/${row.usageStart.slice(5, 7)}`
-    return `${i + 1}. ${row.description} (${amountLabel(row)}) em ${day}`
-  })
+  const lines = rows.map(
+    (row, i) => `${i + 1}. ${row.description} (${amountLabel(row)}) em ${dayLabel(row.usageStart)}`,
+  )
   return ['Qual gasto?', ...lines, 'Responda com o número.'].join('\n')
 }
+
+/** 'Últimos gastos:' then one '09/12 · jantar · R$ 60,00' line per expense, in the order given. */
+export function latestExpensesReply(
+  rows: (Pick<ReplyRow, 'originalAmount' | 'originalCurrency' | 'description'> & {
+    usageStart: string
+  })[],
+) {
+  if (rows.length === 0) return 'Nenhum gasto registrado.'
+  const lines = rows.map(
+    (row) => `${dayLabel(row.usageStart)} · ${row.description} · ${amountLabel(row)}`,
+  )
+  return ['Últimos gastos:', ...lines].join('\n')
+}
+
+/** 'YYYY-MM-DD' as 'DD/MM'. */
+const dayLabel = (day: string) => `${day.slice(8, 10)}/${day.slice(5, 7)}`
 
 function amountLabel(row: Pick<ReplyRow, 'originalAmount' | 'originalCurrency'>) {
   return row.originalCurrency === 'BRL'

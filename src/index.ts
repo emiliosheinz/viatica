@@ -28,7 +28,7 @@ import {
 } from './db/pending-requests.ts'
 import { getTimezone, setTimezone } from './db/settings.ts'
 import { claimUpdate, releaseUpdate } from './db/updates.ts'
-import { findUserByTelegramId } from './db/users.ts'
+import { findUserByTelegramId, findUserNames } from './db/users.ts'
 import { parseEnv } from './env.ts'
 import { getMonthSummary } from './expenses/summary.ts'
 import { convertToBrl } from './fx/convert.ts'
@@ -60,14 +60,17 @@ const handleMessage = createHandleMessage({
   getTimezone: () => getTimezone(db),
   setTimezone: (timezone, userId) => setTimezone(db, timezone, userId),
   setBudget: (input) => setBudget(db, input),
-  getMonthSummary: (now) =>
+  getMonthSummary: (now, filter) =>
     getMonthSummary(
       {
         getTimezone: () => getTimezone(db),
         findMonthExpensesWithAuthor: (start, end) => findMonthExpensesWithAuthor(db, start, end),
       },
       now,
+      filter,
     ),
+  findUserNames: () => findUserNames(db),
+  findGroupLatestExpenses: () => findLatestExpenses(db, undefined, RECENT_EXPENSE_LIMIT),
   createPendingRequest: (row) => createPendingRequest(db, row),
   findPendingRequest: (query) => findPendingRequest(db, query),
   deletePendingRequest: (id) => deletePendingRequest(db, id),

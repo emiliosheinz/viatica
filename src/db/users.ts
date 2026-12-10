@@ -10,3 +10,9 @@ export async function findUserByTelegramId(db: Database['db'], telegramUserId: n
     .where(eq(users.telegramUserId, telegramUserId))
   return user
 }
+
+/** The names of every allowed user, so the classifier can tell who a question is about. */
+export async function findUserNames(db: Database['db']) {
+  const rows = await db.select({ name: users.name }).from(users)
+  return rows.map((row) => row.name)
+}

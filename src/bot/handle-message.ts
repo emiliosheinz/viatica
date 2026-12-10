@@ -36,10 +36,16 @@ import {
   EXPENSE_MONTH_CLOSED,
   EXPENSE_NOT_FOUND,
   HELP,
+  latestExpensesReply,
   TIMEZONE_NOT_RECOGNIZED,
   timezoneSetReply,
 } from '../expenses/replies.ts'
-import { type MonthSummary, summaryReply } from '../expenses/summary.ts'
+import {
+  filteredSummaryReply,
+  type MonthSummary,
+  type SummaryFilter,
+  summaryReply,
+} from '../expenses/summary.ts'
 import { type Classification, editChangesSchema, type RecentExpense } from '../llm/classify.ts'
 import type { TelegramMessage } from '../telegram/update.ts'
 import { localDay, resolveTimezone } from '../time/timezone.ts'
@@ -53,11 +59,16 @@ type Deps = AddExpensesDeps & {
     timezone: string
     linkedExpense?: { amount: string; currency: string; category: string; description: string }
     recentExpenses?: RecentExpense[]
+    people?: string[]
   }) => Promise<Classification>
   getTimezone: () => Promise<string>
   setTimezone: (timezone: string, userId: number) => Promise<string>
   /** Optional: a summary request is ignored while it is not wired. */
-  getMonthSummary?: (now: Date) => Promise<MonthSummary>
+  getMonthSummary?: (now: Date, filter?: SummaryFilter) => Promise<MonthSummary>
+  /** The users' names a summary can be filtered by. Unwired, a summary is never per person. */
+  findUserNames?: () => Promise<string[]>
+  /** The group's latest live expenses, newest first. Unwired, a request for them is ignored. */
+  findGroupLatestExpenses?: () => Promise<StoredExpense[]>
   setBudget: (input: {
     amount: string
     effectiveFrom: string
@@ -141,9 +152,11 @@ export function createHandleMessage({
 
     const recent =
       linked.length === 0 && deps.findLatestExpenses ? await deps.findLatestExpenses(user.id) : []
+    const people = deps.findUserNames ? await deps.findUserNames() : []
     const [only] = linked
     const classification = await classifyOrLog(deps, {
       recentExpenses: recent.map(recentExpense),
+      people,
       text: message.text,
       timezone,
       linkedExpense:
@@ -191,9 +204,20 @@ export function createHandleMessage({
       return
     }
     if (classification.intent === 'GET_SUMMARY' && deps.getMonthSummary) {
+      const filter = summaryFilter(classification.summaryFilter, people)
       await deps.sendMessage({
         chatId: message.chatId,
-        text: summaryReply(await deps.getMonthSummary(message.sentAt)),
+        text: filter
+          ? filteredSummaryReply(await deps.getMonthSummary(message.sentAt, filter), filter)
+          : summaryReply(await deps.getMonthSummary(message.sentAt)),
+        replyToMessageId: message.messageId,
+      })
+      return
+    }
+    if (classification.intent === 'LIST_EXPENSES' && deps.findGroupLatestExpenses) {
+      await deps.sendMessage({
+        chatId: message.chatId,
+        text: latestExpensesReply(await deps.findGroupLatestExpenses()),
         replyToMessageId: message.messageId,
       })
       return
@@ -222,6 +246,16 @@ export function createHandleMessage({
       timezone,
     })
   }
+}
+
+/** The classifier's filter with a person kept only when it is a known name; undefined when nothing narrows it. */
+function summaryFilter(
+  filter: Classification['summaryFilter'],
+  people: string[],
+): SummaryFilter | undefined {
+  const category = filter?.category ?? null
+  const person = people.find((name) => name === filter?.person) ?? null
+  return category || person ? { category, person } : undefined
 }
 
 /** Changes the group's timezone when the name is a known IANA zone; otherwise asks for a city. */
