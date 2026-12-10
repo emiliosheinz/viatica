@@ -82,6 +82,16 @@ describe('editedFields', () => {
     })
   })
 
+  it('completes a stated end day from the new date', () => {
+    expect(
+      editedFields(expense(), { date: '2026-12-11', usageEnd: '2026-12-13' }, tz),
+    ).toMatchObject({
+      purchasedAt: new Date('2026-12-11T12:00:00Z'),
+      usageStart: '2026-12-11',
+      usageEnd: '2026-12-13',
+    })
+  })
+
   it('takes stated usage days and ignores an invalid period', () => {
     const stay = expense({ usageStart: '2027-01-10', usageEnd: '2027-01-14' })
 
