@@ -67,6 +67,8 @@ export function buildConfirmation(rows: ReplyRow[], verb = 'Registrado'): string
 }
 
 export const EXPENSE_MONTH_CLOSED = 'Esse gasto é de um mês já fechado e não pode ser alterado.'
+export const NEW_EXPENSE_MONTH_CLOSED =
+  'Esse gasto é de um mês já fechado, então não registrei nada.'
 
 /** A numbered list of the expenses to pick from, each with its amount and first usage day. */
 export function chooseExpenseQuestion(
