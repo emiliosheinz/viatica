@@ -5,6 +5,7 @@ import {
   budgetMonthClosedReply,
   budgetSetReply,
   budgetStart,
+  monthLabel,
 } from '../budget/budgets.ts'
 import {
   type Balance,
@@ -285,7 +286,8 @@ async function handleNewMessage(
     return
   }
   if (classification.intent === 'GET_SUMMARY' && deps.getMonthSummary) {
-    const named = classification.period?.month
+    const day = classification.period?.day
+    const named = day ? monthOf(day) : classification.period?.month
     const other = named && named !== monthOf(localDay(message.sentAt, timezone)) ? named : undefined
     const people = deps.listUsers ? (await deps.listUsers()).map((user) => user.name) : []
     const filter = summaryFilter(classification.summaryFilter, people)
@@ -295,9 +297,10 @@ async function handleNewMessage(
         : await deps.getMonthSummary(message.sentAt)
     await deps.sendMessage({
       chatId: message.chatId,
-      text: filter
-        ? filteredSummaryReply(summary, filter)
-        : summaryReply(summary, other !== undefined),
+      text: [
+        ...(day ? [`Resumos são por mês; segue o de ${monthLabel(monthOf(day))}.`] : []),
+        filter ? filteredSummaryReply(summary, filter) : summaryReply(summary, other !== undefined),
+      ].join('\n'),
       replyToMessageId: message.messageId,
     })
     return

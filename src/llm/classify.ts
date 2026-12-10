@@ -176,9 +176,9 @@ changes is null unless the intent is EDIT_EXPENSE. Then it holds only the fields
 - correctedBrlAmount: the amount in reais actually charged, when the message gives it for an expense in another currency ('actually it was 132 reais' replying to a EUR expense). Then leave currency out, and leave amount out unless the message also gives a new amount in the expense's own currency ('it was 20 euros, 110 reais on the card').
 - paidBy: only when the message corrects who paid. The payer's name as for items ('Duda paid that one'), or '${SENDER_PAID}' when the sender says they paid it ('I paid', 'eu paguei').
 
-period is null unless the intent is GET_BALANCE or GET_SUMMARY and the message names a month or a day other than 'today' or 'this month'. Then:
+period is null unless the intent is GET_BALANCE or GET_SUMMARY and the message names a month or a day other than 'this month' (for GET_SUMMARY a day named 'today' counts too). Then:
 - month: YYYY-MM of the month the message names ('janeiro', 'next month'). Without a year, the occurrence closest to Today. null when it names only a day.
-- day: YYYY-MM-DD of the specific day the message names ('no dia 24', 'tomorrow'); without a month or year, the occurrence closest to Today. Only for GET_BALANCE; else null.
+- day: YYYY-MM-DD of the specific day the message names ('no dia 24', 'tomorrow'); without a month or year, the occurrence closest to Today. Only for GET_BALANCE or GET_SUMMARY; else null.
 
 target is null unless the intent is EDIT_EXPENSE or DELETE_EXPENSE and Recent expenses are listed. Then:
 - expenseId: the id of the one listed expense the message refers to, or null when none or several could fit.
