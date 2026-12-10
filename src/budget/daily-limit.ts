@@ -62,7 +62,10 @@ async function loadMonth(deps: BalanceDeps, month: string) {
 
 /** The balance of the local day `now` falls on, or null when that month has no budget. */
 export async function getBalance(deps: BalanceDeps, now: Date): Promise<Balance | null> {
-  const today = localDay(now, await deps.getTimezone())
+  return balanceOn(deps, localDay(now, await deps.getTimezone()))
+}
+
+async function balanceOn(deps: BalanceDeps, today: string): Promise<Balance | null> {
   const loaded = await loadMonth(deps, monthOf(today))
   if (!loaded) return null
   return {
@@ -83,6 +86,11 @@ export async function getMonthBalance(
   return loaded && { month, budget: toCents(loaded.budget), allocated: loaded.allocated }
 }
 
+const monthLine = (monthLeft: number) =>
+  monthLeft < 0
+    ? `Orçamento do mês excedido em ${reais(monthLeft)}`
+    : `Restam no mês: ${reais(monthLeft)}`
+
 /** The answer to 'how much is left in January?': the month's budget, what is committed and what is left. */
 export function monthBalanceReply(month: string, balance: MonthBalance | null) {
   const label = monthLabel(month)
@@ -91,7 +99,7 @@ export function monthBalanceReply(month: string, balance: MonthBalance | null) {
   return [
     `Orçamento de ${label}: ${reais(balance.budget)}`,
     `Já comprometido: ${reais(balance.allocated)}`,
-    left < 0 ? `Orçamento do mês excedido em ${reais(left)}` : `Restam no mês: ${reais(left)}`,
+    monthLine(left),
   ].join('\n')
 }
 
@@ -103,9 +111,34 @@ export async function getDailyBalance(deps: BalanceDeps, now: Date) {
 /** The answer to 'how much is left?': today's line, then the month's. */
 export function balanceReply(balance: Balance | null) {
   if (balance === null) return balanceLine(null)
-  const month =
-    balance.monthLeft < 0
-      ? `Orçamento do mês excedido em ${reais(balance.monthLeft)}`
-      : `Restam no mês: ${reais(balance.monthLeft)}`
-  return `${balanceLine(balance.day)}\n${month}`
+  return `${balanceLine(balance.day)}\n${monthLine(balance.monthLeft)}`
+}
+
+/**
+ * The balance lines that close a confirmation of `rows` (the expenses just saved, edited or none for a
+ * deletion), always ending with the month line. While today is overspent, today's line gives way to
+ * the daily limit left for the rest of the month, and the excess is named only when a row counts on
+ * today: an expense for another day leaves today's excess as it was, so it is not repeated.
+ */
+export async function confirmationBalance(
+  deps: BalanceDeps,
+  rows: Allocatable[],
+  now: Date,
+): Promise<string[]> {
+  const today = localDay(now, await deps.getTimezone())
+  const balance = await balanceOn(deps, today)
+  if (balance === null) return [balanceLine(null)]
+  const { day, monthLeft } = balance
+  if (day.leftToday >= 0) return [balanceLine(day), monthLine(monthLeft)]
+  const lines = rows.some((row) => allocate(row, today, today) > 0)
+    ? [`Limite de hoje excedido em ${reais(day.leftToday)}`, monthLine(monthLeft)]
+    : [monthLine(monthLeft)]
+  const daysAfterToday = daysInMonth(today) - Number(today.slice(8))
+  if (daysAfterToday > 0 && monthLeft >= 0) {
+    // Tomorrow's own limit, so the figure matches what the bot reports tomorrow.
+    const tomorrow = `${today.slice(0, 8)}${String(Number(today.slice(8)) + 1).padStart(2, '0')}`
+    const next = await balanceOn(deps, tomorrow)
+    if (next) lines.push(`Novo limite diário até o fim do mês: ${reais(next.day.dailyLimit)}`)
+  }
+  return lines
 }

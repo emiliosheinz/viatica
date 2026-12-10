@@ -42,7 +42,7 @@ function setup(items: ExpenseItem[]) {
     },
     findExpensesByMessage: async () => [],
     sendMessage,
-    getDailyBalance: async () => null,
+    balanceLines: async () => [],
     budgetNotes: async () => [],
   } as unknown as Parameters<typeof createHandleMessage>[0])
   return { handle: () => handle({ user: { id: 1 }, message }), inserted, sendMessage }
