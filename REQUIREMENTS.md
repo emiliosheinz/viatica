@@ -54,6 +54,7 @@ Each message is classified into a typed action (intent): ADD_EXPENSE, EDIT_EXPEN
  
 - Extract amount, currency, category, description, author and date (default: now). If the message has no currency, nothing is saved: the bot asks for the currency by replying to the message (e.g., "Which currency? Reais, euros, dollars…"). The answer only counts as a reply to the bot's question, sent within 10 minutes; then the expense is recorded. After that, the request expires and the message is discarded.
 - A message with several expenses (e.g., "lunch 50 reais and uber 20 reais") creates one expense per item, confirmed together in a single reply.
+- The author is the sender, unless the message says the other user paid (e.g., "Duda paid for dinner, 60 reais"): then that item is recorded under them and its confirmation line ends with "· pago por <name>". The LLM gets the users' stored names and maps nicknames to them; a name that matches no user (ignoring case and accents, on the full stored name or its first word) leaves the sender as author. Questions about the message (currency, dates) are still asked to and answered by the sender.
 - Convert to Brazilian reais (BRL), the base currency, keeping the original amount, the original currency and the rate used.
 - Reply with a short confirmation, the day's remaining balance and the month's remaining balance.
 - Store the ID of the bot's confirmation message with the expense.
@@ -63,6 +64,7 @@ Each message is classified into a typed action (intent): ADD_EXPENSE, EDIT_EXPEN
  
 - If the user replies to the bot's confirmation (e.g., "actually it was 20"), edit exactly that record.
 - If the user edits the original message in Telegram (edited_message event), the linked expense is updated with the new data.
+- An edit can also change who paid ("a Duda que pagou", "eu paguei"): the expense moves to that user, named the same way as in FR2. An edited original message that no longer names another payer moves it back to the sender.
 - If it's neither a reply nor an edit, the LLM receives the author's expenses from the last 31 days, newest first, up to 100 (with IDs) and picks which one to change.
 - When there's ambiguity, the bot confirms which record it will change before applying it.
 - Partial refund (e.g., a cancelled flight with part of the amount returned): edit the expense to the net amount. Full refund: delete the expense (FR4).

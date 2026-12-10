@@ -29,7 +29,7 @@ import {
 } from './db/pending-requests.ts'
 import { getTimezone, setTimezone } from './db/settings.ts'
 import { claimUpdate, releaseUpdate } from './db/updates.ts'
-import { findUserByTelegramId } from './db/users.ts'
+import { findUserByTelegramId, listUsers } from './db/users.ts'
 import { parseEnv } from './env.ts'
 import { getMonthSummary } from './expenses/summary.ts'
 import { convertToBrl } from './fx/convert.ts'
@@ -101,6 +101,7 @@ const handleMessage = createHandleMessage({
       new Date(Date.now() - RECENT_EXPENSE_WINDOW_MS),
     ),
   findLiveExpensesByIds: (ids) => findLiveExpensesByIds(db, ids),
+  listUsers: () => listUsers(db),
   balanceLines: (rows) => confirmationBalance(balanceDeps, rows, new Date()),
   getBalance: () => getBalance(balanceDeps, new Date()),
   getMonthBalance: (month) => getMonthBalance(balanceDeps, month),

@@ -23,6 +23,7 @@ import {
   editedFields,
   isClosedMonth,
   isUnchanged,
+  payerOf,
 } from '../expenses/edit.ts'
 import {
   parseCurrencyReply,
@@ -62,6 +63,7 @@ type Deps = AddExpensesDeps & {
     timezone: string
     linkedExpense?: { amount: string; currency: string; category: string; description: string }
     recentExpenses?: RecentExpense[]
+    users?: string[]
   }) => Promise<Classification>
   getTimezone: () => Promise<string>
   setTimezone: (timezone: string, userId: number) => Promise<string>
@@ -118,13 +120,13 @@ export function createHandleMessage({
   const deps = { ...rest, now }
   return async ({ user, message }: { user: { id: number }; message: TelegramMessage }) => {
     if (message.kind === 'edited') {
-      await applyEditedMessage(deps, message)
+      await applyEditedMessage(deps, message, user.id)
       return
     }
 
     const stored = await deps.findExpensesByMessage(message.messageId)
     if (stored.length > 0) {
-      await confirmExpenses(deps, message, stored)
+      await confirmExpenses(deps, message, stored, user.id)
       // An answer that completed an expense may have crashed before closing its question.
       const answered = answeredType(message.text, message.sentAt)
       if (message.replyToMessageId !== undefined && answered) {
@@ -350,8 +352,10 @@ async function classifyOrLog(
   deps: ClockedDeps,
   input: Omit<Parameters<Deps['classify']>[0], 'now'> & { now?: Date },
 ) {
+  // Outside the try: a database failure bubbles so Telegram redelivers, unlike a model failure.
+  const users = deps.listUsers ? (await deps.listUsers()).map((user) => user.name) : undefined
   try {
-    return await deps.classify({ ...input, now: input.now ?? deps.now() })
+    return await deps.classify({ ...input, users, now: input.now ?? deps.now() })
   } catch (error) {
     const reason = error instanceof Error ? `${error.name}: ${error.message}` : 'unknown error'
     console.error(`handle-message: classify failed (${reason})`)
@@ -439,7 +443,7 @@ async function actOnExpense(
     return
   }
   if (action.kind === 'edit') {
-    await editExpense(deps, { message, expense, changes: action.changes, timezone })
+    await editExpense(deps, { userId, message, expense, changes: action.changes, timezone })
   } else {
     await askDelete(deps, { userId, message, expense, timezone })
   }
@@ -491,13 +495,14 @@ async function answerChooseQuestion(
 async function editExpense(
   deps: ClockedDeps,
   input: {
+    userId: number
     message: TelegramMessage
     expense: StoredExpense
     changes: EditChanges
     timezone: string
   },
 ) {
-  const { message, expense, changes, timezone } = input
+  const { userId, message, expense, changes, timezone } = input
   const reply = (text: string) =>
     deps.sendMessage({ chatId: message.chatId, text, replyToMessageId: message.messageId })
   const { updateExpense } = deps
@@ -509,7 +514,9 @@ async function editExpense(
   // sent at the start of its second.
   // ponytail: a reply sent within the same second the row was last written is taken as applied; a column naming the last edit's message if that ever happens.
   if (expense.updatedAt <= message.sentAt) {
-    const fields = editedFields(expense, changes, timezone)
+    const users = changes.paidBy && deps.listUsers ? await deps.listUsers() : []
+    const payerId = payerOf(users, changes.paidBy, userId)
+    const fields = editedFields(expense, changes, timezone, payerId)
     const now = deps.now()
     if (isClosedMonth(expense, now, timezone) || isClosedMonth(fields, now, timezone)) {
       await reply(EXPENSE_MONTH_CLOSED)
@@ -524,7 +531,7 @@ async function editExpense(
     // Deleted between the lookup and the update.
     if (!edited) return
   }
-  const { messageId } = await reply(await confirmationText(deps, [edited], 'Atualizado'))
+  const { messageId } = await reply(await confirmationText(deps, [edited], 'Atualizado', userId))
   await deps.setBotMessageId([edited.id], messageId)
 }
 
@@ -620,7 +627,7 @@ async function answerDeleteQuestion(
  * changed expense is in a closed month, and suggests a reply-edit when the text no longer reads as the
  * same number of expenses.
  */
-async function applyEditedMessage(deps: ClockedDeps, message: TelegramMessage) {
+async function applyEditedMessage(deps: ClockedDeps, message: TelegramMessage, userId: number) {
   const { updateExpense } = deps
   if (!updateExpense) return
   // Deleted rows still hold their item's position in the message.
@@ -641,13 +648,15 @@ async function applyEditedMessage(deps: ClockedDeps, message: TelegramMessage) {
     return
   }
 
+  const users = deps.listUsers && items.some((item) => item.paidBy) ? await deps.listUsers() : []
   const edits = live
     .map((expense) => {
       const changes = changesFromItem(expense, items[expense.itemIndex] as ExpenseItem, timezone)
       // The classifier rewords descriptions and may pick another category on every run, so only
       // the simple parser's deterministic reading may change them.
       if (byClassifier) Object.assign(changes, { category: null, description: null })
-      return { expense, fields: editedFields(expense, changes, timezone) }
+      const payerId = payerOf(users, changes.paidBy, userId)
+      return { expense, fields: editedFields(expense, changes, timezone, payerId) }
     })
     .filter(({ expense, fields }) => !isUnchanged(expense, fields))
   if (edits.length === 0) return
@@ -668,7 +677,7 @@ async function applyEditedMessage(deps: ClockedDeps, message: TelegramMessage) {
     if (row) edited.push(row)
   }
   if (edited.length === 0) return
-  const { messageId } = await reply(await confirmationText(deps, edited, 'Atualizado'))
+  const { messageId } = await reply(await confirmationText(deps, edited, 'Atualizado', userId))
   await deps.setBotMessageId(
     edited.map((row) => row.id),
     messageId,

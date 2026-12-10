@@ -8,6 +8,8 @@ export type ReplyRow = {
   conversionStatus: 'converted' | 'pending'
   category: Category
   description: string
+  /** The name the expense was recorded under, shown only when it is not the sender. */
+  paidBy?: string
 }
 
 export const HELP = [
@@ -51,14 +53,15 @@ export const formatAmount = (amount: string) => money.format(Number(amount))
 
 function confirmationLine(row: ReplyRow, verb: string): string {
   const label = CATEGORY_LABELS_PT[row.category]
+  const payer = row.paidBy ? ` · pago por ${row.paidBy}` : ''
   if (row.originalCurrency === 'BRL') {
-    return `${verb}: R$ ${formatAmount(row.originalAmount)} · ${label} · ${row.description}`
+    return `${verb}: R$ ${formatAmount(row.originalAmount)} · ${label} · ${row.description}${payer}`
   }
   const brl =
     row.conversionStatus === 'converted' && row.baseAmount !== null
       ? `R$ ${formatAmount(row.baseAmount)}`
       : 'conversão pendente'
-  return `${verb}: ${formatAmount(row.originalAmount)} ${row.originalCurrency} · ${label} · ${row.description} · ${brl}`
+  return `${verb}: ${formatAmount(row.originalAmount)} ${row.originalCurrency} · ${label} · ${row.description} · ${brl}${payer}`
 }
 
 /** One `Registrado:` line (or `verb`) per stored row, in the order given. */

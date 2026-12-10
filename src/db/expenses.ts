@@ -49,6 +49,7 @@ export type ExpenseChanges = Partial<
     | 'purchasedAt'
     | 'usageStart'
     | 'usageEnd'
+    | 'userId'
   >
 >
 

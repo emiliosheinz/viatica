@@ -21,6 +21,7 @@ const { db } = database
 
 // Far above real Telegram ids, so cleanup never touches rows a running bot wrote.
 const telegramUserId = 9_000_000_129
+const otherTelegramUserId = 9_000_000_130
 const messageIds = [9_000_002_901, 9_000_002_902]
 const [m1, m2] = messageIds as [number, number]
 const botMessageId = 9_000_002_950
@@ -39,7 +40,7 @@ beforeEach(async () => {
 })
 afterEach(async () => {
   await db.delete(expenses).where(inArray(expenses.telegramUserMessageId, messageIds))
-  await db.delete(users).where(eq(users.telegramUserId, telegramUserId))
+  await db.delete(users).where(inArray(users.telegramUserId, [telegramUserId, otherTelegramUserId]))
   await db.delete(exchangeRates).where(eq(exchangeRates.date, rateDay))
 })
 afterAll(() => database.close())
@@ -103,6 +104,20 @@ describe('applyExpenseEdit', () => {
       conversionStatus: 'converted',
     })
     expect(edited?.updatedAt.getTime()).toBeGreaterThan(expense.updatedAt.getTime())
+  })
+
+  it('moves the expense to the payer the edit names', async () => {
+    const expense = await stored(m1)
+    const [other] = await db
+      .insert(users)
+      .values({ telegramUserId: otherTelegramUserId, name: 'Bia' })
+      .returning({ id: users.id })
+    const payerId = other?.id ?? expect.unreachable('user insert returned no row')
+
+    await applyExpenseEdit(deps, expense, editedFields(expense, {}, 'UTC', payerId))
+
+    const [row] = await db.select().from(expenses).where(eq(expenses.id, expense.id))
+    expect(row?.userId).toBe(payerId)
   })
 
   it('leaves a soft-deleted expense untouched', async () => {

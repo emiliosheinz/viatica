@@ -10,3 +10,8 @@ export async function findUserByTelegramId(db: Database['db'], telegramUserId: n
     .where(eq(users.telegramUserId, telegramUserId))
   return user
 }
+
+/** The allowed users, oldest first. */
+export async function listUsers(db: Database['db']) {
+  return db.select({ id: users.id, name: users.name }).from(users).orderBy(users.id)
+}
