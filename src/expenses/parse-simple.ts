@@ -53,7 +53,45 @@ function parseCurrencyWord(word: string) {
 }
 
 const DATE = /(?<!\d)(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?(?!\d|\/\d)/g
-const DATE_SEPARATOR = /^\s*(?:a|ate|to|-|–)\s*$/
+const SEPARATOR = String.raw`\s*(?:a|ao|ate|to|-|–)(?:\s+dia)?\s*`
+const DATE_SEPARATOR = new RegExp(`^${SEPARATOR}$`)
+const MONTHS = [
+  'janeiro',
+  'fevereiro',
+  'marco',
+  'abril',
+  'maio',
+  'junho',
+  'julho',
+  'agosto',
+  'setembro',
+  'outubro',
+  'novembro',
+  'dezembro',
+]
+// '1 de fevereiro', '1 fev de 2027'
+const NAMED_DATE = /(?<!\d)(\d{1,2})(?:\s+de)?\s+([a-z]+)(?:(?:\s+de)?\s+(\d{4}))?/g
+// '1 a 28/02': the start day borrows the end's month and year.
+const SHARED_MONTH = new RegExp(
+  String.raw`(?<![\d/])(\d{1,2})${SEPARATOR}(\d{1,2})\/(\d{1,2})(\/\d{4})?`,
+  'g',
+)
+
+/** A normalized reply with its spelled-out dates in numeric form: 'de 1 a 28 de fevereiro' -> 'de 1/2 a 28/2'. */
+function numericDates(text: string) {
+  return text
+    .replace(NAMED_DATE, (match, day: string, word: string, year?: string) => {
+      // The first three letters tell the months apart: 'fev', 'set'.
+      const month = MONTHS.findIndex((name) => word.length >= 3 && name.startsWith(word)) + 1
+      if (month === 0) return match
+      return `${day}/${month}${year ? `/${year}` : ''}`
+    })
+    .replace(
+      SHARED_MONTH,
+      (_match, start: string, end: string, month: string, year = '') =>
+        `${start}/${month}${year} a ${end}/${month}${year}`,
+    )
+}
 
 /** The 'YYYY-MM-DD' of a calendar day, or undefined when the day does not exist (31/02). */
 function isoDay(year: number, month: number, day: number) {
@@ -66,19 +104,17 @@ function isoDay(year: number, month: number, day: number) {
 const dayNumber = (day: string) => Date.parse(`${day}T00:00:00Z`) / 86_400_000
 
 /**
- * The usage period a reply names ('20/04 a 30/04', '20/04', '28/12/2026 - 05/01/2027'), resolved
- * against `today` ('YYYY-MM-DD'): a yearless start is its occurrence closest to `today` and a yearless
- * end the first occurrence on or after the start. Undefined when it names no dates, a day that does
+ * The usage period a reply names ('20/04 a 30/04', '20/04', '28/12/2026 - 05/01/2027', 'de 1 a 28 de
+ * fevereiro', '1 a 28/02'), resolved against `today` ('YYYY-MM-DD'): a yearless start is its
+ * occurrence closest to `today` and a yearless end the first occurrence on or after the start. Undefined when it names no dates, a day that does
  * not exist, or an end before the start.
  */
-export function parseDatesReply(text: string, today: string) {
+export function parseDatesReply(reply: string, today: string) {
+  const text = numericDates(normalize(reply))
   const dates = [...text.matchAll(DATE)]
   const [first, second] = dates
   if (!first || dates.length > 2) return undefined
-  if (
-    second &&
-    !DATE_SEPARATOR.test(normalize(text.slice(first.index + first[0].length, second.index)))
-  ) {
+  if (second && !DATE_SEPARATOR.test(text.slice(first.index + first[0].length, second.index))) {
     return undefined
   }
 

@@ -116,7 +116,7 @@ Expenses count in the period they are used, not on the purchase date. E.g., flig
 - Each expense stores the purchase date and the usage period (usage_start, usage_end). With no future date in the message, the usage period is the purchase day.
 - Stays are spread per night. E.g., an Airbnb from 4/20 to 5/20 counts 10 nights in April and 20 in May, spread over the days of the stay.
 - Flights count in full on the day of the outbound flight.
-- The LLM extracts the period from the message (e.g., "Airbnb Lisbon 4200 reais from 4/20 to 5/20"). If the period is vague (e.g., "Airbnb April"), the bot asks for the dates, as it does with the currency.
+- The LLM extracts the period from the message (e.g., "Airbnb Lisbon 4200 reais from 4/20 to 5/20"). If the period is vague (e.g., "Airbnb April"), the bot asks for the dates, as it does with the currency. The answer may use numbers ("1/02 a 28/02") or month names ("de 1 a 28 de fevereiro"); a reply to the question that is neither dates nor another request gets a "dates not understood" reply with an example, and the question stays open.
 - The confirmation of a future expense shows the usage month and how much is already committed in it (e.g., "Logged for April. April already has BRL 7,300 committed out of BRL 15,000").
 - The 80% alert also applies to future months and fires at the time of the advance purchase.
 - The purchase date is kept for a future cash-flow report (how much left the account each month).
