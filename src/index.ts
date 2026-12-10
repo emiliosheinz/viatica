@@ -38,8 +38,9 @@ import { createTelegramClient } from './telegram/client.ts'
 
 const PRIMARY_MODEL = 'claude-haiku-5-5'
 const FALLBACK_MODEL = 'gemini-3.5-flash-lite'
-// ponytail: edits and deletes that are not replies pick from this many of the author's latest expenses; search the full history if older ones matter.
-const RECENT_EXPENSE_LIMIT = 10
+// ponytail: edits and deletes that are not replies pick from the author's expenses of the last 31 days, capped at this many (bounds the prompt); search the full history if older ones matter.
+const RECENT_EXPENSE_LIMIT = 100
+const RECENT_EXPENSE_WINDOW_MS = 31 * 24 * 60 * 60 * 1000
 
 const env = parseEnv(process.env)
 const database = createDb(env.DATABASE_URL)
@@ -89,7 +90,13 @@ const handleMessage = createHandleMessage({
   findExpensesByBotMessage: (botMessageId) => findExpensesByBotMessage(db, botMessageId),
   updateExpense: (id, changes) => updateExpense(db, id, changes),
   softDeleteExpenses: (ids) => softDeleteExpenses(db, ids),
-  findLatestExpenses: (userId) => findLatestExpenses(db, userId, RECENT_EXPENSE_LIMIT),
+  findLatestExpenses: (userId) =>
+    findLatestExpenses(
+      db,
+      userId,
+      RECENT_EXPENSE_LIMIT,
+      new Date(Date.now() - RECENT_EXPENSE_WINDOW_MS),
+    ),
   findLiveExpensesByIds: (ids) => findLiveExpensesByIds(db, ids),
   getDailyBalance: () => getDailyBalance(balanceDeps, new Date()),
   getBalance: () => getBalance(balanceDeps, new Date()),
