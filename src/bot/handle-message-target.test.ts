@@ -264,8 +264,8 @@ describe('picking the expense an edit or delete targets', () => {
     ])
   })
 
-  it('asks which one instead of trusting an id outside the list', async () => {
-    const { post, updates, created } = setup({
+  it('never applies an id outside the list', async () => {
+    const { post, updates, created, sendMessage } = setup({
       recent: [uber1, lunch],
       classification: edit({ amount: 40 }, { expenseId: 999, candidateIds: [] }),
     })
@@ -273,10 +273,25 @@ describe('picking the expense an edit or delete targets', () => {
     await post(message('o almoço foi 40'))
 
     expect(updates).toEqual([])
+    expect(created).toEqual([])
+    expect(sendMessage.mock.calls[0]?.[0].text).toBe(
+      'Não encontrei esse gasto entre os seus últimos.',
+    )
+  })
+
+  it('asks about a single candidate the model only guessed', async () => {
+    const { post, updates, created } = setup({
+      recent: [uber1, lunch],
+      classification: edit({ amount: 40 }, { expenseId: null, candidateIds: [11, 999] }),
+    })
+
+    await post(message('o jantar foi 40'))
+
+    expect(updates).toEqual([])
     expect(created).toEqual([
       expect.objectContaining({
         type: 'choose_expense',
-        payload: expect.objectContaining({ candidateIds: [12, 11] }),
+        payload: expect.objectContaining({ candidateIds: [11] }),
       }),
     ])
   })
@@ -300,6 +315,8 @@ describe('picking the expense an edit or delete targets', () => {
 
     await post(message('o almoço foi 40'))
 
-    expect(sendMessage.mock.calls[0]?.[0].text).toBe('Não encontrei gastos seus para alterar.')
+    expect(sendMessage.mock.calls[0]?.[0].text).toBe(
+      'Não encontrei esse gasto entre os seus últimos.',
+    )
   })
 })

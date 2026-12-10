@@ -163,7 +163,7 @@ export function createHandleMessage({
         message,
         timezone,
         action,
-        candidates: targetCandidates(recent, classification.target),
+        ...targetCandidates(recent, classification.target),
       })
       return
     }
@@ -308,19 +308,18 @@ function recentExpense(row: StoredExpense): RecentExpense {
 }
 
 /**
- * The recent expenses an edit or delete may target: the one the model picked, else the ones it named,
- * else all of them. Ids outside the list are never trusted.
+ * The recent expenses an edit or delete may target: the one the model picked, applied directly, else
+ * the ones it named, always asked about. Ids outside the list are never trusted.
  */
 function targetCandidates(recent: StoredExpense[], target: Classification['target']) {
   const picked = recent.find((row) => row.id === target?.expenseId)
-  if (picked) return [picked]
-  const named = recent.filter((row) => target?.candidateIds.includes(row.id))
-  return named.length > 0 ? named : recent
+  if (picked) return { candidates: [picked], choose: false }
+  return { candidates: recent.filter((row) => target?.candidateIds.includes(row.id)), choose: true }
 }
 
 /**
- * Edits or asks to delete the one candidate; asks which one by number when there are several, and
- * says so when there are none.
+ * Edits or asks to delete the one candidate; asks which one by number when there are several or
+ * `choose` is set, and says so when there are none.
  */
 async function actOnExpense(
   deps: ClockedDeps,
@@ -330,9 +329,11 @@ async function actOnExpense(
     timezone: string
     action: ExpenseAction
     candidates: StoredExpense[]
+    /** Ask even for a single candidate, because the model only guessed it. */
+    choose?: boolean
   },
 ) {
-  const { userId, message, timezone, action, candidates } = input
+  const { userId, message, timezone, action, candidates, choose = false } = input
   const [expense] = candidates
   if (!expense) {
     await deps.sendMessage({
@@ -342,7 +343,7 @@ async function actOnExpense(
     })
     return
   }
-  if (candidates.length > 1) {
+  if (candidates.length > 1 || choose) {
     await ask(deps, {
       userId,
       message,
