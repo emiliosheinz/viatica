@@ -75,6 +75,34 @@ describe('latest expenses reply', () => {
     ).toBe(['Últimos gastos:', '09/12 · jantar · R$ 60,00', '08/12 · café · 4,50 EUR'].join('\n'))
   })
 
+  it('shows a stay as first to last day and the payer when given', () => {
+    expect(
+      latestExpensesReply([
+        {
+          description: 'Airbnb Osaka',
+          originalAmount: '2000.00',
+          originalCurrency: 'BRL',
+          usageStart: '2026-12-28',
+          usageEnd: '2027-01-22',
+        },
+        {
+          description: 'ramen',
+          originalAmount: '2400.00',
+          originalCurrency: 'JPY',
+          usageStart: '2026-12-10',
+          usageEnd: '2026-12-10',
+          paidBy: 'Duda',
+        },
+      ]),
+    ).toBe(
+      [
+        'Últimos gastos:',
+        '28/12 a 22/01 · Airbnb Osaka · R$ 2.000,00',
+        '10/12 · ramen · 2.400,00 JPY · pago por Duda',
+      ].join('\n'),
+    )
+  })
+
   it('says so when there are none', () => {
     expect(latestExpensesReply([])).toBe('Nenhum gasto registrado.')
   })

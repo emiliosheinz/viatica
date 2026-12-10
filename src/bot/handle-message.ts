@@ -326,9 +326,15 @@ async function handleNewMessage(
     return
   }
   if (classification.intent === 'LIST_EXPENSES' && deps.findGroupLatestExpenses) {
+    const users = deps.listUsers ? await deps.listUsers() : []
+    const latest = (await deps.findGroupLatestExpenses()).map((expense) => ({
+      ...expense,
+      paidBy:
+        expense.userId === userId ? undefined : users.find((u) => u.id === expense.userId)?.name,
+    }))
     await deps.sendMessage({
       chatId: message.chatId,
-      text: latestExpensesReply(await deps.findGroupLatestExpenses()),
+      text: latestExpensesReply(latest),
       replyToMessageId: message.messageId,
     })
     return

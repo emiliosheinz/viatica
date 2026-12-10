@@ -112,16 +112,25 @@ export function chooseExpenseQuestion(
   return ['Qual gasto?', ...lines, answer].join('\n')
 }
 
-/** 'Últimos gastos:' then one '09/12 · jantar · R$ 60,00' line per expense, in the order given. */
+/**
+ * 'Últimos gastos:' then one '09/12 · jantar · R$ 60,00' line per expense, in the order given.
+ * A stay shows '28/12 a 22/01' as its day; a row with `paidBy` ends with ' · pago por <name>'.
+ */
 export function latestExpensesReply(
-  rows: (Pick<ReplyRow, 'originalAmount' | 'originalCurrency' | 'description'> & {
+  rows: (Pick<ReplyRow, 'originalAmount' | 'originalCurrency' | 'description' | 'paidBy'> & {
     usageStart: string
+    usageEnd?: string
   })[],
 ) {
   if (rows.length === 0) return 'Nenhum gasto registrado.'
-  const lines = rows.map(
-    (row) => `${dayLabel(row.usageStart)} · ${row.description} · ${amountLabel(row)}`,
-  )
+  const lines = rows.map((row) => {
+    const days =
+      row.usageEnd && row.usageEnd !== row.usageStart
+        ? `${dayLabel(row.usageStart)} a ${dayLabel(row.usageEnd)}`
+        : dayLabel(row.usageStart)
+    const payer = row.paidBy ? ` · pago por ${row.paidBy}` : ''
+    return `${days} · ${row.description} · ${amountLabel(row)}${payer}`
+  })
   return ['Últimos gastos:', ...lines].join('\n')
 }
 

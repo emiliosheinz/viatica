@@ -102,7 +102,7 @@ Each message is classified into a typed action (intent): ADD_EXPENSE, EDIT_EXPEN
 - Summaries are per month only: a question naming a day (e.g., "how much did we spend today?") gets a note saying so, then the summary of that day's month.
 - Summaries on demand only (e.g., "month summary"), with totals per person and per category, for the current month or the month the question names (e.g., "January summary"). No summary is sent automatically.
 - A question about one category and/or one person (e.g., "how much did we spend on food?", "how much did Duda spend?") gets only that total for the current month or the month the question names. The person is matched to a registered user's name, nicknames included.
-- "Latest expenses" lists the group's 10 most recently logged expenses, newest first, each with its day, description and amount.
+- "Latest expenses" lists the group's 10 most recently logged expenses, newest first, each with its day (first to last day for a stay), description and amount, plus `pago por <name>` when someone other than the asker paid.
 - A month named without a year is its occurrence closest to today.
  
 ### FR8 — Categories
