@@ -123,6 +123,19 @@ function isoDay(year: number, month: number, day: number) {
   return y === year && m === month && d === day ? iso : undefined
 }
 
+/**
+ * The first date the text writes that does not exist on the calendar ('31/02', '31 de fevereiro',
+ * '31/04/2027'), as 'dd/mm'; undefined when every date exists. A yearless date counts as existing
+ * when any year has it, so 29/02 is fine.
+ */
+export function impossibleDate(text: string) {
+  for (const [, day = '', month = '', year] of numericDates(normalize(text)).matchAll(DATE)) {
+    // ponytail: 2024 stands for any yearless date, as the only leap year that can hold 29/02.
+    if (isoDay(Number(year ?? 2024), Number(month), Number(day))) continue
+    return `${day.padStart(2, '0')}/${month.padStart(2, '0')}`
+  }
+}
+
 const dayNumber = (day: string) => Date.parse(`${day}T00:00:00Z`) / 86_400_000
 
 /**

@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { parseCurrency, parseCurrencyReply, parseSimple, statedDayMonths } from './parse-simple.ts'
+import {
+  impossibleDate,
+  parseCurrency,
+  parseCurrencyReply,
+  parseSimple,
+  statedDayMonths,
+} from './parse-simple.ts'
 
 describe('parseSimple', () => {
   it.each([
@@ -103,5 +109,26 @@ describe('statedDayMonths', () => {
 
   it('finds none in named dates', () => {
     expect(statedDayMonths('de 20 a 25 de dezembro')).toEqual([])
+  })
+})
+
+describe('impossibleDate', () => {
+  it.each([
+    ['gastei 30 reais em 31/02', '31/02'],
+    ['gastei 30 reais em 31 de fevereiro', '31/02'],
+    ['jantar 80 reais 31/04/2027', '31/04'],
+    ['jantar 80 reais 29/02/2027', '29/02'],
+  ])('finds the impossible date in %j', (text, expected) => {
+    expect(impossibleDate(text)).toBe(expected)
+  })
+
+  it.each([
+    'jantar 80 reais 29/02',
+    'jantar 80 reais 30/04',
+    'jantar 80 reais 29/02/2028',
+    'gastei 30 reais em 30 de abril',
+    'gastei 30 reais',
+  ])('finds none in %j', (text) => {
+    expect(impossibleDate(text)).toBeUndefined()
   })
 })

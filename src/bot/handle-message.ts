@@ -32,6 +32,7 @@ import {
   payerOf,
 } from '../expenses/edit.ts'
 import {
+  impossibleDate,
   parseCurrencyReply,
   parseDatesReply,
   parseSimple,
@@ -319,6 +320,15 @@ async function handleNewMessage(
   }
   if (classification.intent !== 'ADD_EXPENSE' || classification.items.length === 0) {
     await rejectDatesAnswer(deps, { userId: userId, message })
+    return
+  }
+  const missing = impossibleDate(message.text)
+  if (missing) {
+    await deps.sendMessage({
+      chatId: message.chatId,
+      text: `Essa data não existe (${missing}). Envie o gasto de novo com a data certa.`,
+      replyToMessageId: message.messageId,
+    })
     return
   }
   const stated = classification.items.flatMap((item) => (item.amount === null ? [] : [item.amount]))
