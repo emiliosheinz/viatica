@@ -57,6 +57,7 @@ const classificationSchema = z
         usageStart: z.iso.date().nullish(),
         usageEnd: z.iso.date().nullish(),
         periodVague: z.boolean().nullish(),
+        perNight: z.boolean().nullish(),
         // Optional so models may leave it out; add-expenses only trusts a name it finds among the users.
         paidBy: z.string().trim().min(1).nullish(),
       }),
@@ -156,6 +157,7 @@ items is empty unless the intent is ADD_EXPENSE. For each item:
 - date: YYYY-MM-DD when the message names the day the money was spent ('yesterday', 'on friday', 'March 3'), counted from Today. A bare weekday means its most recent occurrence, today included. null when the message names no such day, which means now. Days of a stay or a flight are not this date.
 - usageStart, usageEnd: YYYY-MM-DD days the expense is used, only when the message gives them. A stay (hotel, Airbnb, hostel) has usageStart = check-in and usageEnd = check-out. A flight, round trips included, has usageStart = usageEnd = the outbound day. Dates are day/month ('20/04' is April 20); without a year, usageStart is the occurrence closest to Today and usageEnd the first occurrence on or after usageStart, so '28/12 to 05/01' crosses into the next year. null when the message gives no usage days.
 - periodVague: true only when the message hints at a usage period without giving its days ('Airbnb in April', 'hotel next week'); otherwise false.
+- perNight: true when the amount is a price per night ('300 euros por noite', '80/noite', 'a diária'); then amount is that nightly price, and the description never includes 'por noite' or the period. Otherwise false.
 - paidBy: when the message says another person paid ('Duda paid for dinner'), that person's name exactly as written in Group members, mapping a nickname or short name to the listed name it stands for. null when the sender paid, no payer is named, or the payer is not one of the Group members.
 
 timezone is null unless the intent is SET_TIMEZONE. Then it is the IANA name for the place or zone the message gives ('Lisbon' is Europe/Lisbon, 'Bogotá' is America/Bogota). For a country with several zones, use the zone of its capital.

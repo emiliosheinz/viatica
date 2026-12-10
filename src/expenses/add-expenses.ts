@@ -20,6 +20,8 @@ export type ExpenseItem = {
   usageEnd?: string | null
   /** The message hints at a period without giving its days ('Airbnb April'). */
   periodVague?: boolean | null
+  /** `amount` is a price per night ('300 euros por noite'); the stored amount is that price times the nights of the stay. */
+  perNight?: boolean | null
   /** The user who paid, by name, when the message says it was not the sender; see `findPayer`. */
   paidBy?: string | null
 }
@@ -54,7 +56,20 @@ const usagePeriodSchema = z
 
 /** The item hints at a period it does not state validly: a vague one, or one `statedUsage` rejects. */
 export function hasUnclearPeriod(item: ExpenseItem) {
-  return Boolean(item.periodVague || (item.usageStart && statedUsage(item) === null))
+  return Boolean(
+    item.periodVague || ((item.usageStart || item.perNight) && statedUsage(item) === null),
+  )
+}
+
+/**
+ * The amount the item costs in total: a nightly price times the nights of its stated stay (check-out
+ * exclusive, a same-day period is one night); any other amount as is. Computed in cents.
+ */
+export function totalAmount(item: ExpenseItem) {
+  const usage = item.perNight ? statedUsage(item) : null
+  if (!usage) return item.amount
+  const nights = Math.max(1, daysBetween(usage.usageStart, usage.usageEnd))
+  return (Math.round(item.amount * 100) * nights) / 100
 }
 
 // ponytail: a stay crossing New Year rarely runs longer than this; longer ones fall back to the purchase day.
@@ -189,14 +204,15 @@ export async function addExpenses(
   for (const [itemIndex, item] of items.entries()) {
     const currency = item.currency as string
     const purchasedAt = item.date ? new Date(`${item.date}T12:00:00Z`) : message.sentAt
-    const conversion = await deps.convert(item.amount, currency, rateDay(purchasedAt))
+    const amount = totalAmount(item)
+    const conversion = await deps.convert(amount, currency, rateDay(purchasedAt))
     // A stated date is already the group's local day; deriving it from the noon-UTC stamp would land
     // on the next day in zones at UTC+12 or later.
     const purchaseDay = item.date ?? localDay(purchasedAt, timezone)
     const usage = statedUsage(item) ?? { usageStart: purchaseDay, usageEnd: purchaseDay }
     rows.push({
       userId: (item.paidBy && findPayer(users, item.paidBy)?.id) || userId,
-      originalAmount: item.amount.toFixed(2),
+      originalAmount: amount.toFixed(2),
       originalCurrency: currency,
       baseAmount: conversion.status === 'converted' ? conversion.baseAmount.toFixed(2) : null,
       exchangeRate: conversion.status === 'converted' ? String(conversion.rate) : null,

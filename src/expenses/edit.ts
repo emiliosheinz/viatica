@@ -4,7 +4,7 @@ import { rateDay } from '../fx/convert.ts'
 import { applyBrlCorrection } from '../fx/effective-rate.ts'
 import { type Classification, SENDER_PAID } from '../llm/classify.ts'
 import { localDay, monthOf } from '../time/timezone.ts'
-import { type ExpenseItem, findPayer, statedUsage } from './add-expenses.ts'
+import { type ExpenseItem, findPayer, statedUsage, totalAmount } from './add-expenses.ts'
 
 export type EditChanges = NonNullable<Classification['changes']>
 
@@ -154,7 +154,7 @@ export function changesFromItem(
   timezone: string,
 ): EditChanges {
   return {
-    amount: item.amount,
+    amount: totalAmount(item),
     currency: item.currency,
     category: item.category,
     description: item.description,
