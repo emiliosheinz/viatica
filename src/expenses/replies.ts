@@ -72,4 +72,7 @@ export const EXPENSE_DELETED = 'Gasto apagado.'
 
 export const EXPENSE_KEPT = 'Ok, o gasto foi mantido.'
 
+export const EDIT_NOT_APPLIED =
+  'Não consegui aplicar essa edição. Responda à confirmação do gasto com a correção ou envie uma nova mensagem.'
+
 export const WHICH_EXPENSE = 'Essa confirmação tem mais de um gasto. Qual deles?'
