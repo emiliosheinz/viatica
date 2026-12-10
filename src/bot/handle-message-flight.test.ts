@@ -391,6 +391,18 @@ describe('answering the stay question', () => {
     })
   })
 
+  it('saves the answered stay even when it differs from a range the message wrote', async () => {
+    const s = setup({
+      classification: addition(flightItem({ usageStart: '2027-01-15', usageEnd: '2027-04-11' })),
+      pending: stayRequest('passagem JP 1200 reais de 15/01 até 10/04', '2027-01-15'),
+      now: new Date((SENT_AT + 60) * 1000),
+    })
+
+    await s.post(reply('3 meses'))
+
+    expect(s.usage()).toEqual([['2027-01-15', '2027-04-15']])
+  })
+
   it('keeps the outbound day the question was asked about', async () => {
     const s = setup({
       classification: addition(flightItem({ usageStart: '2027-01-16' })),
@@ -617,20 +629,67 @@ describe('correcting the stay by replying to the confirmation', () => {
     updateWith(text, { messageId: 12, date: SENT_AT + 120, replyTo: 900 })
 
   it.each([
-    ['na verdade ficamos até 22/02', { usageEnd: '2027-02-22' }, '2027-02-22'],
-    ['ficamos 2 meses', { duration: { count: 2, unit: 'month' } as const }, '2027-03-15'],
-  ])('moves the end of the stay for "%s"', async (text, changes, usageEnd) => {
+    ['na verdade ficamos até 22/02', { usageEnd: '2027-02-22' }, ['2027-01-15', '2027-02-22']],
+    [
+      'ficamos 2 meses',
+      { duration: { count: 2, unit: 'month' } as const },
+      ['2027-01-15', '2027-03-15'],
+    ],
+    ['o voo é dia 20/01', { usageStart: '2027-01-20' }, ['2027-01-20', '2027-04-15']],
+    ['ficamos até 15/01', { usageEnd: '2027-01-15' }, ['2027-01-15', '2027-04-15']],
+  ])(
+    'applies "%s" to the stay, keeping the amount',
+    async (text, changes, [usageStart, usageEnd]) => {
+      const s = setup({
+        classification: { intent: 'EDIT_EXPENSE', items: [], changes },
+        existing: [confirmed],
+        now: new Date((SENT_AT + 120) * 1000),
+      })
+
+      await s.post(correction(text))
+
+      expect(s.updateExpense).toHaveBeenCalledWith(
+        1,
+        expect.objectContaining({ usageStart, usageEnd, originalAmount: '1200.00' }),
+      )
+      expect(s.replies()[0]).toMatch(/^Atualizado: /)
+    },
+  )
+
+  it('gives a flight logged on its outbound day alone the stay a reply states', async () => {
     const s = setup({
-      classification: { intent: 'EDIT_EXPENSE', items: [], changes },
-      existing: [confirmed],
+      classification: {
+        intent: 'EDIT_EXPENSE',
+        items: [],
+        changes: { duration: { count: 3, unit: 'month' } },
+      },
+      existing: [{ ...confirmed, usageEnd: '2027-01-15' }],
       now: new Date((SENT_AT + 120) * 1000),
     })
 
-    await s.post(correction(text))
+    await s.post(correction('ficamos 3 meses'))
 
     expect(s.updateExpense).toHaveBeenCalledWith(
       1,
-      expect.objectContaining({ usageStart: '2027-01-15', usageEnd, originalAmount: '1200.00' }),
+      expect.objectContaining({ usageStart: '2027-01-15', usageEnd: '2027-04-15' }),
+    )
+  })
+
+  it('updates the stay when the original flight message is edited', async () => {
+    const s = setup({
+      classification: addition(
+        flightItem({ usageStart: '2027-01-15', duration: { count: 2, unit: 'month' } }),
+      ),
+      existing: [confirmed],
+      now: new Date((SENT_AT + 120) * 1000),
+    })
+    const edited = updateWith('Passagem JP 1200 reais dia 15/01 vamos ficar uns 2 meses')
+
+    await s.post({ update_id: 13, edited_message: { ...edited.message, edit_date: SENT_AT + 120 } })
+
+    expect(s.updateExpense).toHaveBeenCalledWith(
+      1,
+      expect.objectContaining({ usageStart: '2027-01-15', usageEnd: '2027-03-15' }),
     )
     expect(s.replies()[0]).toMatch(/^Atualizado: /)
   })

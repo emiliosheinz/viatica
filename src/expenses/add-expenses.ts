@@ -139,7 +139,6 @@ export function statedUsage(
   const usageStart = item.usageStart
   // A flight's stay ends on the stated day they leave, else after its stated length; an end date wins.
   const flightEnd = item.duration ? stayEnd(usageStart, item.duration) : null
-  if (item.flight && !item.usageEnd && !flightEnd) return null
   let usageEnd = item.usageEnd ?? flightEnd ?? usageStart
   if (usageEnd < usageStart) {
     const nextYearEnd = `${Number(usageEnd.slice(0, 4)) + 1}${usageEnd.slice(4)}`

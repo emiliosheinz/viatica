@@ -440,9 +440,9 @@ function keepStatedDates(text: string, items: ExpenseItem[]) {
   const periods = items.filter((item) => item.usageStart)
   const [period] = periods
   if (!dates || periods.length !== 1 || !period?.usageStart) return items
-  // A one-day period of other transport (a bus there and back) keeps only the first date.
+  // A one-day non-lodging period (a bus there and back) keeps only the first date; a flight needs its stay anyway.
   const oneDay = !period.usageEnd || period.usageEnd === period.usageStart
-  const days = oneDay && period.category !== 'lodging' && !period.flight ? 1 : 2
+  const days = oneDay && period.category !== 'lodging' ? 1 : 2
   const kept = [period.usageStart, period.usageEnd]
     .slice(0, days)
     .every(
@@ -1182,10 +1182,14 @@ async function answerStayQuestion(
         localDay(request.originalSentAt, timezone),
       )
       if (!usage) return undefined
-      return (items) => {
+      return (stated) => {
+        // A range the re-classified original moves again is replaced by the answer, as for dates.
+        const items = keepStatedDates(request.originalMessage, stated)
         const noted = NOTED_CURRENCY.exec(request.originalMessage)?.[1] ?? null
         return items.map((item) => {
-          const stayed = flightNeeds(item) ? { ...item, ...usage, duration: null } : item
+          const stayed = flightNeeds(item)
+            ? { ...item, ...usage, duration: null, periodVague: false }
+            : item
           return { ...stayed, currency: stayed.currency ?? noted }
         })
       }
@@ -1208,7 +1212,8 @@ async function rejectExpiredAnswer(
   const question = { telegramBotMessageId: message.replyToMessageId, userId }
   const request = await deps.findAnyPendingRequest(question)
   if (!request || request.expiresAt > message.sentAt) return false
-  const asksForExpense = ['currency', 'dates', 'stay'].includes(request.type)
+  const asksForExpense =
+    request.type === 'currency' || request.type === 'dates' || request.type === 'stay'
   await deps.sendMessage({
     chatId: message.chatId,
     text: asksForExpense ? QUESTION_EXPIRED : REQUEST_EXPIRED,

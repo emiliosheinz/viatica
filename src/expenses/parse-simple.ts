@@ -204,7 +204,7 @@ const DURATION_UNIT: Record<string, Duration['unit']> = {
   ye: 'year',
 }
 
-/** The one stay length a normalized text writes ('3 meses', 'uma semana'); undefined for none, several or zero. */
+/** The one stay length a normalized text writes ('3 meses', 'uma semana'); undefined for none or several. */
 function readDuration(text: string): Duration | undefined {
   const found = [...text.matchAll(DURATION)]
   const [match] = found
@@ -212,7 +212,7 @@ function readDuration(text: string): Duration | undefined {
   const [, amount = '', unit = ''] = match
   const count = NUMBER_WORDS[amount] ?? Number(amount)
   const kind = DURATION_UNIT[unit.slice(0, 2)]
-  return count > 0 && kind ? { count, unit: kind } : undefined
+  return kind ? { count, unit: kind } : undefined
 }
 
 /**
