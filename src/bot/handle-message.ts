@@ -14,6 +14,7 @@ import {
   TIMEZONE_NOT_RECOGNIZED,
   timezoneSetReply,
 } from '../expenses/replies.ts'
+import { type MonthSummary, summaryReply } from '../expenses/summary.ts'
 import type { Classification } from '../llm/classify.ts'
 import type { TelegramMessage } from '../telegram/update.ts'
 import { localDay, resolveTimezone } from '../time/timezone.ts'
@@ -24,6 +25,8 @@ type Deps = AddExpensesDeps & {
   classify: (input: { text: string; now: Date; timezone: string }) => Promise<Classification>
   getTimezone: () => Promise<string>
   setTimezone: (timezone: string, userId: number) => Promise<string>
+  /** Optional: a summary request is ignored while it is not wired. */
+  getMonthSummary?: (now: Date) => Promise<MonthSummary>
   setBudget: (input: {
     amount: string
     effectiveFrom: string
@@ -94,6 +97,14 @@ export function createHandleMessage({
       await deps.sendMessage({
         chatId: message.chatId,
         text: HELP,
+        replyToMessageId: message.messageId,
+      })
+      return
+    }
+    if (classification.intent === 'GET_SUMMARY' && deps.getMonthSummary) {
+      await deps.sendMessage({
+        chatId: message.chatId,
+        text: summaryReply(await deps.getMonthSummary(message.sentAt)),
         replyToMessageId: message.messageId,
       })
       return

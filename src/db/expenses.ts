@@ -1,6 +1,6 @@
-import { and, eq, gte, inArray, isNull, lte } from 'drizzle-orm'
+import { and, eq, gt, gte, inArray, isNull, lte, or } from 'drizzle-orm'
 import type { Database } from './client.ts'
-import { expenses } from './schema.ts'
+import { expenses, users } from './schema.ts'
 
 export type NewExpense = Omit<typeof expenses.$inferInsert, 'telegramBotMessageId'>
 export type StoredExpense = typeof expenses.$inferSelect
@@ -43,6 +43,39 @@ export async function findMonthExpenses(db: Database['db'], monthStart: string, 
         eq(expenses.conversionStatus, 'converted'),
         lte(expenses.usageStart, monthEnd),
         gte(expenses.usageEnd, monthStart),
+      ),
+    )
+}
+
+/**
+ * Live rows (deleted_at is null), converted or pending, used on a day of monthStart..monthEnd
+ * ('YYYY-MM-DD', inclusive; a stay's nights, not its check-out day), with the author's name.
+ */
+export async function findMonthExpensesWithAuthor(
+  db: Database['db'],
+  monthStart: string,
+  monthEnd: string,
+) {
+  return db
+    .select({
+      userName: users.name,
+      category: expenses.category,
+      baseAmount: expenses.baseAmount,
+      usageStart: expenses.usageStart,
+      usageEnd: expenses.usageEnd,
+      conversionStatus: expenses.conversionStatus,
+    })
+    .from(expenses)
+    .innerJoin(users, eq(users.id, expenses.userId))
+    .where(
+      and(
+        isNull(expenses.deletedAt),
+        lte(expenses.usageStart, monthEnd),
+        // A stay's check-out day is not a night, so a stay leaving on the 1st is not in that month.
+        or(
+          gt(expenses.usageEnd, monthStart),
+          and(eq(expenses.usageStart, expenses.usageEnd), eq(expenses.usageEnd, monthStart)),
+        ),
       ),
     )
 }
