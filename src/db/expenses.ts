@@ -63,10 +63,10 @@ export async function updateExpense(db: Database['db'], id: number, changes: Exp
   return row
 }
 
-/** The author's latest live expenses created since `since` (all time when omitted), newest first. */
+/** The author's latest live expenses (the whole group's without an author) created since `since` (all time when omitted), newest first. */
 export async function findLatestExpenses(
   db: Database['db'],
-  userId: number,
+  userId: number | undefined,
   limit: number,
   since?: Date,
 ) {
@@ -75,7 +75,7 @@ export async function findLatestExpenses(
     .from(expenses)
     .where(
       and(
-        eq(expenses.userId, userId),
+        userId === undefined ? undefined : eq(expenses.userId, userId),
         isNull(expenses.deletedAt),
         since && gte(expenses.createdAt, since),
       ),

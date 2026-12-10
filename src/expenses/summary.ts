@@ -35,6 +35,9 @@ const monthBounds = (month: string) => ({
   monthEnd: `${month}-${String(daysInMonth(`${month}-01`)).padStart(2, '0')}`,
 })
 
+const pendingLine = (count: number) =>
+  count === 1 ? '1 gasto com conversão pendente' : `${count} gastos com conversão pendente`
+
 const reais = (cents: number) => `R$ ${formatAmount((cents / 100).toFixed(2))}`
 
 /** Totals of `month` ('YYYY-MM'): each expense counts the share of its usage that falls in it. */
@@ -90,17 +93,29 @@ export function summaryReply(summary: MonthSummary, named = false) {
       ...byCategory.map((c) => `${CATEGORY_LABELS_PT[c.category]}: ${reais(c.cents)}`),
     )
   }
-  if (pendingCount > 0) {
-    lines.push(
-      pendingCount === 1
-        ? '1 gasto com conversão pendente'
-        : `${pendingCount} gastos com conversão pendente`,
-    )
-  }
+  if (pendingCount > 0) lines.push(pendingLine(pendingCount))
   return lines.join('\n')
 }
 
-/** The summary of `month` ('YYYY-MM'), by default the month of the group's local day at `now`. */
+/** What a question narrows the month to: one category and/or one person (a user's stored name). */
+export type SummaryFilter = { category: Category | null; person: string | null }
+
+/** 'Gastos de Ana com alimentação em abril de 2026: R$ 250,00', naming only the filter's parts. */
+export function filteredSummaryReply(summary: MonthSummary, filter: SummaryFilter) {
+  const { month, total, pendingCount } = summary
+  const who = filter.person ? ` de ${filter.person}` : ''
+  const what = filter.category ? ` com ${CATEGORY_LABELS_PT[filter.category]}` : ''
+  const lines = [
+    `Gastos${who}${what} em ${monthName.format(new Date(`${month}-01T00:00:00Z`))}: ${reais(total)}`,
+  ]
+  if (pendingCount > 0) lines.push(pendingLine(pendingCount))
+  return lines.join('\n')
+}
+
+/**
+ * The summary of `month` ('YYYY-MM'), by default the month of the group's local day at `now`; of the
+ * filter's expenses only when given.
+ */
 export async function getMonthSummary(
   deps: {
     getTimezone: () => Promise<string>
@@ -108,8 +123,17 @@ export async function getMonthSummary(
   },
   now: Date,
   month?: string,
+  filter?: SummaryFilter,
 ) {
   const target = month ?? monthOf(localDay(now, await deps.getTimezone()))
   const { monthStart, monthEnd } = monthBounds(target)
-  return summarize(await deps.findMonthExpensesWithAuthor(monthStart, monthEnd), target)
+  const rows = await deps.findMonthExpensesWithAuthor(monthStart, monthEnd)
+  return summarize(
+    rows.filter(
+      (row) =>
+        (!filter?.category || row.category === filter.category) &&
+        (!filter?.person || row.userName === filter.person),
+    ),
+    target,
+  )
 }

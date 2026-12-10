@@ -48,7 +48,7 @@ The name comes from the Latin *viaticum*: the money and provisions a traveler ca
  
 ### FR1 — Intent classification
  
-Each message is classified into a typed action (intent): ADD_EXPENSE, EDIT_EXPENSE, DELETE_EXPENSE, SET_BUDGET, SET_TIMEZONE, GET_BALANCE, GET_SUMMARY and HELP. Messages that don't fit are ignored or answered with help.
+Each message is classified into a typed action (intent): ADD_EXPENSE, EDIT_EXPENSE, DELETE_EXPENSE, SET_BUDGET, SET_TIMEZONE, GET_BALANCE, GET_SUMMARY, LIST_EXPENSES and HELP. Messages that don't fit are ignored or answered with help.
  
 ### FR2 — Add expense
  
@@ -94,6 +94,8 @@ Each message is classified into a typed action (intent): ADD_EXPENSE, EDIT_EXPEN
  
 - Day and month balance on demand. The daily balance exists only for today: a question about another day gets a note saying so, then the usual answer. A question about another month (e.g., "how much can we spend in January?") gets that month's budget, what is already committed to it and what is left, with no daily figure.
 - Summaries on demand only (e.g., "month summary"), with totals per person and per category, for the current month or the month the question names (e.g., "January summary"). No summary is sent automatically.
+- A question about one category and/or one person (e.g., "how much did we spend on food?", "how much did Duda spend?") gets only that total for the current month or the month the question names. The person is matched to a registered user's name, nicknames included.
+- "Latest expenses" lists the group's 10 most recently logged expenses, newest first, each with its day, description and amount.
 - A month named without a year is its occurrence closest to today.
  
 ### FR8 — Categories

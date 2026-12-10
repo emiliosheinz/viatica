@@ -146,7 +146,7 @@ describe('summary for a named month', () => {
     const s = setup(summaryOf('2027-01'))
 
     expect(await s.ask()).toBe('Nenhum gasto em janeiro de 2027.')
-    expect(s.getMonthSummary).toHaveBeenCalledWith(new Date(SENT_AT * 1000), '2027-01')
+    expect(s.getMonthSummary).toHaveBeenCalledWith(new Date(SENT_AT * 1000), '2027-01', undefined)
   })
 
   it('treats the current month named explicitly as this month', async () => {

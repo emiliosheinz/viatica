@@ -42,6 +42,7 @@ const FALLBACK_MODEL = 'gemini-3.5-flash-lite'
 // ponytail: edits and deletes that are not replies pick from the author's expenses of the last 31 days, capped at this many (bounds the prompt); search the full history if older ones matter.
 const RECENT_EXPENSE_LIMIT = 100
 const RECENT_EXPENSE_WINDOW_MS = 31 * 24 * 60 * 60 * 1000
+const LATEST_EXPENSES_SHOWN = 10
 
 const env = parseEnv(process.env)
 const database = createDb(env.DATABASE_URL)
@@ -62,7 +63,7 @@ const handleMessage = createHandleMessage({
   getTimezone: () => getTimezone(db),
   setTimezone: (timezone, userId) => setTimezone(db, timezone, userId),
   setBudget: (input) => setBudget(db, input),
-  getMonthSummary: (now, month) =>
+  getMonthSummary: (now, month, filter) =>
     getMonthSummary(
       {
         getTimezone: () => getTimezone(db),
@@ -70,7 +71,9 @@ const handleMessage = createHandleMessage({
       },
       now,
       month,
+      filter,
     ),
+  findGroupLatestExpenses: () => findLatestExpenses(db, undefined, LATEST_EXPENSES_SHOWN),
   createPendingRequest: (row) => createPendingRequest(db, row),
   findPendingRequest: (query) => findPendingRequest(db, query),
   findLatestPendingRequest: (query) => findLatestPendingRequest(db, query),

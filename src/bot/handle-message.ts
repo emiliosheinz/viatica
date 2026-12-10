@@ -45,11 +45,17 @@ import {
   EXPENSE_MONTH_CLOSED,
   EXPENSE_NOT_FOUND,
   HELP,
+  latestExpensesReply,
   NEW_EXPENSE_MONTH_CLOSED,
   TIMEZONE_NOT_RECOGNIZED,
   timezoneSetReply,
 } from '../expenses/replies.ts'
-import { type MonthSummary, summaryReply } from '../expenses/summary.ts'
+import {
+  filteredSummaryReply,
+  type MonthSummary,
+  type SummaryFilter,
+  summaryReply,
+} from '../expenses/summary.ts'
 import { type Classification, editChangesSchema, type RecentExpense } from '../llm/classify.ts'
 import type { TelegramMessage } from '../telegram/update.ts'
 import { localDay, monthOf, resolveTimezone } from '../time/timezone.ts'
@@ -68,7 +74,9 @@ type Deps = AddExpensesDeps & {
   getTimezone: () => Promise<string>
   setTimezone: (timezone: string, userId: number) => Promise<string>
   /** The summary of `month` ('YYYY-MM'), by default the month at `now`. Unwired, summary requests are ignored. */
-  getMonthSummary?: (now: Date, month?: string) => Promise<MonthSummary>
+  getMonthSummary?: (now: Date, month?: string, filter?: SummaryFilter) => Promise<MonthSummary>
+  /** The group's latest live expenses, newest first. Unwired, a request for them is ignored. */
+  findGroupLatestExpenses?: () => Promise<StoredExpense[]>
   setBudget: (input: {
     amount: string
     effectiveFrom: string
@@ -211,12 +219,25 @@ export function createHandleMessage({
       const named = classification.period?.month
       const other =
         named && named !== monthOf(localDay(message.sentAt, timezone)) ? named : undefined
-      const summary = other
-        ? await deps.getMonthSummary(message.sentAt, other)
-        : await deps.getMonthSummary(message.sentAt)
+      const people = deps.listUsers ? (await deps.listUsers()).map((user) => user.name) : []
+      const filter = summaryFilter(classification.summaryFilter, people)
+      const summary =
+        other || filter
+          ? await deps.getMonthSummary(message.sentAt, other, filter)
+          : await deps.getMonthSummary(message.sentAt)
       await deps.sendMessage({
         chatId: message.chatId,
-        text: summaryReply(summary, other !== undefined),
+        text: filter
+          ? filteredSummaryReply(summary, filter)
+          : summaryReply(summary, other !== undefined),
+        replyToMessageId: message.messageId,
+      })
+      return
+    }
+    if (classification.intent === 'LIST_EXPENSES' && deps.findGroupLatestExpenses) {
+      await deps.sendMessage({
+        chatId: message.chatId,
+        text: latestExpensesReply(await deps.findGroupLatestExpenses()),
         replyToMessageId: message.messageId,
       })
       return
@@ -252,6 +273,16 @@ export function createHandleMessage({
     }
     await addNewExpenses(deps, { userId: user.id, message, items, timezone })
   }
+}
+
+/** The classifier's filter with a person kept only when it is a known name; undefined when nothing narrows it. */
+function summaryFilter(
+  filter: Classification['summaryFilter'],
+  people: string[],
+): SummaryFilter | undefined {
+  const category = filter?.category ?? null
+  const person = people.find((name) => name === filter?.person) ?? null
+  return category || person ? { category, person } : undefined
 }
 
 /** Saves new expenses unless one falls in a closed month; then nothing is saved and the user is told. */

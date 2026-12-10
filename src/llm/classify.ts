@@ -11,6 +11,7 @@ export const INTENTS = [
   'SET_TIMEZONE',
   'GET_BALANCE',
   'GET_SUMMARY',
+  'LIST_EXPENSES',
   'HELP',
   'NONE',
 ] as const
@@ -91,6 +92,10 @@ const classificationSchema = z
     target: z
       .object({ expenseId: z.number().int().nullable(), candidateIds: z.array(z.number().int()) })
       .nullish(),
+    // Optional: only a GET_SUMMARY about one category or one person narrows it here.
+    summaryFilter: z
+      .object({ category: z.enum(CATEGORIES).nullable(), person: z.string().nullable() })
+      .nullish(),
   })
   // A reply whose items contradict its intent is as wrong as an invalid one, so it goes to the fallback.
   .refine(({ intent, items }) => (intent === 'ADD_EXPENSE') === items.length > 0, {
@@ -138,7 +143,8 @@ Intents:
 - SET_BUDGET: sets the monthly budget.
 - SET_TIMEZONE: says where they are now or which timezone to use.
 - GET_BALANCE: asks how much is left to spend.
-- GET_SUMMARY: asks for totals or a summary.
+- GET_SUMMARY: asks for totals or a summary, also of one category or one person ('how much did we spend on food', 'how much did Ana spend').
+- LIST_EXPENSES: asks which expenses were logged lately.
 - HELP: asks what the bot can do.
 - NONE: anything else.
 
@@ -173,7 +179,11 @@ period is null unless the intent is GET_BALANCE or GET_SUMMARY and the message n
 
 target is null unless the intent is EDIT_EXPENSE or DELETE_EXPENSE and Recent expenses are listed. Then:
 - expenseId: the id of the one listed expense the message refers to, or null when none or several could fit.
-- candidateIds: the ids of the listed expenses that could fit when expenseId is null, else empty.`
+- candidateIds: the ids of the listed expenses that could fit when expenseId is null, else empty.
+
+summaryFilter is null unless the intent is GET_SUMMARY. Then:
+- category: the one category the question is about, else null.
+- person: the one name from Group members the question is about, written exactly as listed (a nickname or short form counts), else null.`
 
 /**
  * Classifies a message and extracts its expense items. Tries the primary model, then the fallback once
