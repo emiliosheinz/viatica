@@ -4,7 +4,7 @@ import { serve } from '@hono/node-server'
 import { createApp } from './app.ts'
 import { createHandleMessage } from './bot/handle-message.ts'
 import { budgetNotes } from './budget/alerts.ts'
-import { getDailyBalance } from './budget/daily-limit.ts'
+import { getBalance, getDailyBalance } from './budget/daily-limit.ts'
 import { claimBudgetAlert } from './db/budget-alerts.ts'
 import { getBudgetForMonth, setBudget } from './db/budgets.ts'
 import { createDb } from './db/client.ts'
@@ -42,6 +42,12 @@ const { classify } = createClassifier({
   primary: createAnthropic({ apiKey: env.ANTHROPIC_API_KEY })(PRIMARY_MODEL),
   fallback: createGoogleGenerativeAI({ apiKey: env.GOOGLE_GENERATIVE_AI_API_KEY })(FALLBACK_MODEL),
 })
+const balanceDeps = {
+  getTimezone: () => getTimezone(db),
+  getBudgetForMonth: (monthStart: string) => getBudgetForMonth(db, monthStart),
+  findMonthExpenses: (monthStart: string, monthEnd: string) =>
+    findMonthExpenses(db, monthStart, monthEnd),
+}
 const handleMessage = createHandleMessage({
   classify,
   getTimezone: () => getTimezone(db),
@@ -73,23 +79,11 @@ const handleMessage = createHandleMessage({
   insertExpenses: (rows) => insertExpenses(db, rows),
   findExpensesByMessage: (messageId) => findExpensesByMessage(db, messageId),
   setBotMessageId: (ids, botMessageId) => setBotMessageId(db, ids, botMessageId),
-  getDailyBalance: () =>
-    getDailyBalance(
-      {
-        getTimezone: () => getTimezone(db),
-        getBudgetForMonth: (monthStart) => getBudgetForMonth(db, monthStart),
-        findMonthExpenses: (monthStart, monthEnd) => findMonthExpenses(db, monthStart, monthEnd),
-      },
-      new Date(),
-    ),
+  getDailyBalance: () => getDailyBalance(balanceDeps, new Date()),
+  getBalance: () => getBalance(balanceDeps, new Date()),
   budgetNotes: (rows) =>
     budgetNotes(
-      {
-        getTimezone: () => getTimezone(db),
-        getBudgetForMonth: (monthStart) => getBudgetForMonth(db, monthStart),
-        findMonthExpenses: (monthStart, monthEnd) => findMonthExpenses(db, monthStart, monthEnd),
-        claimBudgetAlert: (monthStart) => claimBudgetAlert(db, monthStart),
-      },
+      { ...balanceDeps, claimBudgetAlert: (monthStart) => claimBudgetAlert(db, monthStart) },
       rows,
       new Date(),
     ),
