@@ -1,4 +1,4 @@
-import { and, eq, gt } from 'drizzle-orm'
+import { and, desc, eq, gt } from 'drizzle-orm'
 import type { Database } from './client.ts'
 import { pendingRequests } from './schema.ts'
 
@@ -28,6 +28,26 @@ export async function findPendingRequest(
         gt(pendingRequests.expiresAt, query.at),
       ),
     )
+  return row
+}
+
+/** The user's most recent unexpired request of this type, or undefined when there is none at `at`. */
+export async function findLatestPendingRequest(
+  db: Database['db'],
+  query: Pick<PendingRequest, 'userId' | 'type'> & { at: Date },
+) {
+  const [row] = await db
+    .select()
+    .from(pendingRequests)
+    .where(
+      and(
+        eq(pendingRequests.userId, query.userId),
+        eq(pendingRequests.type, query.type),
+        gt(pendingRequests.expiresAt, query.at),
+      ),
+    )
+    .orderBy(desc(pendingRequests.createdAt))
+    .limit(1)
   return row
 }
 

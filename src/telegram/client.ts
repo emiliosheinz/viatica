@@ -7,7 +7,9 @@ const sentMessageSchema = z.object({
 
 const failureSchema = z.object({ ok: z.literal(false), description: z.string().optional() })
 
+// One budget for the whole call, retry included, so the webhook stays inside its time limit.
 const SEND_TIMEOUT_MS = 5000
+const RETRY_DELAY_MS = 300
 
 type Options = {
   token: string
@@ -41,13 +43,27 @@ export function createTelegramClient({ token, fetch = globalThis.fetch }: Option
       let responseText: string
       const controller = new AbortController()
       const timer = setTimeout(() => controller.abort(), SEND_TIMEOUT_MS)
-      try {
-        const response = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+      const post = () =>
+        fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify(body),
           signal: controller.signal,
         })
+      try {
+        let response: Response
+        try {
+          response = await post()
+        } catch (error) {
+          // Retry only when no response came back (e.g. connection reset). After any HTTP response
+          // or the timeout abort the message may already be delivered, and a retry would post it twice.
+          if (controller.signal.aborted) throw error
+          console.error(
+            `telegram sendMessage: ${redact(error instanceof Error ? error.message : String(error))}; retrying once`,
+          )
+          await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS))
+          response = await post()
+        }
         status = response.status
         responseText = await response.text()
       } catch (error) {
