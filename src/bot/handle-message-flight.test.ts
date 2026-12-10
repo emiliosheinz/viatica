@@ -122,6 +122,10 @@ function setup({
         ? pending
         : undefined,
   )
+  const updateExpense = vi.fn(async (id: number, changes: Partial<StoredExpense>) => {
+    const row = existing.find((candidate) => candidate.id === id)
+    return row && ({ ...row, ...changes } as StoredExpense)
+  })
   const deletePendingRequest = vi.fn(
     async (_query: Pick<PendingRequest, 'telegramBotMessageId' | 'userId'>) => {},
   )
@@ -141,14 +145,16 @@ function setup({
       }),
       convert: async (amount) => ({ status: 'converted', baseAmount: amount, rate: 1 }),
       insertExpenses,
-      findExpensesByMessage: async () =>
+      findExpensesByMessage: async (messageId: number) =>
         existing.length > 0
-          ? existing
+          ? existing.filter((row) => row.telegramUserMessageId === messageId)
           : (inserted[0] ?? []).map(
               (row, i) => ({ ...row, id: i + 1, telegramBotMessageId: null }) as StoredExpense,
             ),
       setBotMessageId: async () => {},
-      updateExpense: async () => undefined,
+      findExpensesByBotMessage: async (id: number) =>
+        existing.filter((row) => row.telegramBotMessageId === id),
+      updateExpense,
       sendMessage,
       createPendingRequest,
       findPendingRequest,
@@ -174,6 +180,7 @@ function setup({
     sendMessage,
     createPendingRequest,
     deletePendingRequest,
+    updateExpense,
   }
 }
 
@@ -583,5 +590,48 @@ describe('editing an answered stay', () => {
     await s.post({ update_id: 12, edited_message: { ...edited.message, edit_date: SENT_AT + 90 } })
 
     expect(s.replies()).toEqual([EDIT_NOT_APPLIED])
+  })
+})
+
+describe('correcting the stay by replying to the confirmation', () => {
+  const confirmed = {
+    id: 1,
+    userId: 1,
+    originalAmount: '1200.00',
+    originalCurrency: 'BRL',
+    baseAmount: '1200.00',
+    exchangeRate: '1',
+    conversionStatus: 'converted',
+    category: 'transport',
+    description: 'passagem JP',
+    purchasedAt: new Date(SENT_AT * 1000),
+    usageStart: '2027-01-15',
+    usageEnd: '2027-04-15',
+    telegramUserMessageId: 10,
+    itemIndex: 0,
+    telegramBotMessageId: 900,
+    deletedAt: null,
+    updatedAt: new Date(SENT_AT * 1000),
+  } as unknown as StoredExpense
+  const correction = (text: string) =>
+    updateWith(text, { messageId: 12, date: SENT_AT + 120, replyTo: 900 })
+
+  it.each([
+    ['na verdade ficamos até 22/02', { usageEnd: '2027-02-22' }, '2027-02-22'],
+    ['ficamos 2 meses', { duration: { count: 2, unit: 'month' } as const }, '2027-03-15'],
+  ])('moves the end of the stay for "%s"', async (text, changes, usageEnd) => {
+    const s = setup({
+      classification: { intent: 'EDIT_EXPENSE', items: [], changes },
+      existing: [confirmed],
+      now: new Date((SENT_AT + 120) * 1000),
+    })
+
+    await s.post(correction(text))
+
+    expect(s.updateExpense).toHaveBeenCalledWith(
+      1,
+      expect.objectContaining({ usageStart: '2027-01-15', usageEnd, originalAmount: '1200.00' }),
+    )
+    expect(s.replies()[0]).toMatch(/^Atualizado: /)
   })
 })
