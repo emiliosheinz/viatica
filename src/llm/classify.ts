@@ -50,6 +50,21 @@ const classificationSchema = z
         year: z.number().int().min(2000).max(2100).nullable(),
       })
       .nullish(),
+    // Optional so replies for other intents may leave it out. Only the fields the message changes.
+    changes: z
+      .object({
+        amount: z.number().positive().max(999_999_999.99).multipleOf(0.01).nullish(),
+        currency: z
+          .string()
+          .regex(/^[A-Z]{3}$/)
+          .nullish(),
+        category: z.enum(CATEGORIES).nullish(),
+        description: z.string().trim().min(1).nullish(),
+        date: z.iso.date().nullish(),
+        usageStart: z.iso.date().nullish(),
+        usageEnd: z.iso.date().nullish(),
+      })
+      .nullish(),
   })
   // A reply whose items contradict its intent is as wrong as an invalid one, so it goes to the fallback.
   .refine(({ intent, items }) => (intent === 'ADD_EXPENSE') === items.length > 0, {
@@ -61,6 +76,9 @@ const classificationSchema = z
   .refine(({ intent, budget }) => (intent === 'SET_BUDGET') === (budget != null), {
     message: 'SET_BUDGET needs a budget; other intents need none',
   })
+  .refine(({ intent, changes }) => (intent === 'EDIT_EXPENSE') === (changes != null), {
+    message: 'EDIT_EXPENSE needs changes; other intents need none',
+  })
 
 export type Classification = z.infer<typeof classificationSchema>
 
@@ -69,6 +87,8 @@ type ClassifyInput = {
   now: Date
   /** IANA name of the group's timezone, so relative dates ('yesterday', 'friday') resolve locally. */
   timezone: string
+  /** The expense the message replies to, so a relative edit ('got 10 back') resolves to a new amount. */
+  linkedExpense?: { amount: string; currency: string; category: string; description: string }
 }
 
 const INSTRUCTIONS = `You read messages a couple sends to their travel expense bot and classify them.
@@ -99,7 +119,11 @@ budget is null unless the intent is SET_BUDGET. Then:
 - amount: the monthly amount ('15 mil' is 15000), greater than zero, with at most two decimals.
 - currency: the ISO 4217 code only when the message states it, else null.
 - month: 1 to 12 when the message names the month the budget starts ('from January on' is 1), else null.
-- year: only when the message states the year, else null. Never infer it.`
+- year: only when the message states the year, else null. Never infer it.
+
+changes is null unless the intent is EDIT_EXPENSE. Then it holds only the fields the message changes, each with the same meaning as in items; leave out the others:
+- amount: the new total. A partial refund ('got 10 back') is the replied expense's amount minus the refund.
+- currency, category, description, date, usageStart, usageEnd: as for items.`
 
 /**
  * Classifies a message and extracts its expense items. Tries the primary model, then the fallback once
@@ -115,13 +139,18 @@ export function createClassifier({
   fallback: LanguageModel
   timeoutMs?: number
 }) {
-  async function run(model: LanguageModel, { text, now, timezone }: ClassifyInput) {
+  async function run(model: LanguageModel, { text, now, timezone, linkedExpense }: ClassifyInput) {
     const { output } = await generateText({
       model,
       output: Output.object({ schema: classificationSchema }),
       instructions: INSTRUCTIONS,
       prompt: [
         `Today: ${localDay(now, timezone)} (${weekday(now, timezone)}) in ${timezone}`,
+        ...(linkedExpense
+          ? [
+              `Replying to expense: ${linkedExpense.amount} ${linkedExpense.currency}, ${linkedExpense.category}, ${linkedExpense.description}`,
+            ]
+          : []),
         `Message: ${text}`,
       ].join('\n'),
       // The timeout covers retries too; failing fast leaves time for the fallback.

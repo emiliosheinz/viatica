@@ -28,6 +28,40 @@ export async function setBotMessageId(db: Database['db'], ids: number[], botMess
     .where(inArray(expenses.id, ids))
 }
 
+/** Live rows the bot message with this id confirmed. */
+export async function findExpensesByBotMessage(db: Database['db'], telegramBotMessageId: number) {
+  return db
+    .select()
+    .from(expenses)
+    .where(and(eq(expenses.telegramBotMessageId, telegramBotMessageId), isNull(expenses.deletedAt)))
+}
+
+export type ExpenseChanges = Partial<
+  Pick<
+    NewExpense,
+    | 'originalAmount'
+    | 'originalCurrency'
+    | 'baseAmount'
+    | 'exchangeRate'
+    | 'conversionStatus'
+    | 'category'
+    | 'description'
+    | 'purchasedAt'
+    | 'usageStart'
+    | 'usageEnd'
+  >
+>
+
+/** Writes the changes to a live row and stamps updated_at; undefined when the row is missing or deleted. */
+export async function updateExpense(db: Database['db'], id: number, changes: ExpenseChanges) {
+  const [row] = await db
+    .update(expenses)
+    .set({ ...changes, updatedAt: new Date() })
+    .where(and(eq(expenses.id, id), isNull(expenses.deletedAt)))
+    .returning()
+  return row
+}
+
 /** Live converted rows whose usage overlaps monthStart..monthEnd ('YYYY-MM-DD', inclusive). */
 export async function findMonthExpenses(db: Database['db'], monthStart: string, monthEnd: string) {
   return db

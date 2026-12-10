@@ -1,19 +1,29 @@
 import { BUDGET_NOT_IN_REAIS, budgetSetReply, budgetStart } from '../budget/budgets.ts'
 import { type Balance, balanceReply } from '../budget/daily-limit.ts'
+import type { ExpenseChanges, StoredExpense } from '../db/expenses.ts'
 import type { NewPendingRequest, PendingRequest } from '../db/pending-requests.ts'
 import {
   addExpenses,
+  confirmationText,
   confirmExpenses,
   type ExpenseItem,
   hasUnclearPeriod,
 } from '../expenses/add-expenses.ts'
+import {
+  applyExpenseEdit,
+  type EditChanges,
+  editedFields,
+  isClosedMonth,
+} from '../expenses/edit.ts'
 import { parseCurrencyReply, parseDatesReply, parseSimple } from '../expenses/parse-simple.ts'
 import {
   CURRENCY_QUESTION,
   DATES_QUESTION,
+  EXPENSE_MONTH_CLOSED,
   HELP,
   TIMEZONE_NOT_RECOGNIZED,
   timezoneSetReply,
+  WHICH_EXPENSE,
 } from '../expenses/replies.ts'
 import { type MonthSummary, summaryReply } from '../expenses/summary.ts'
 import type { Classification } from '../llm/classify.ts'
@@ -23,7 +33,12 @@ import { localDay, resolveTimezone } from '../time/timezone.ts'
 type AddExpensesDeps = Parameters<typeof addExpenses>[0]
 
 type Deps = AddExpensesDeps & {
-  classify: (input: { text: string; now: Date; timezone: string }) => Promise<Classification>
+  classify: (input: {
+    text: string
+    now: Date
+    timezone: string
+    linkedExpense?: { amount: string; currency: string; category: string; description: string }
+  }) => Promise<Classification>
   getTimezone: () => Promise<string>
   setTimezone: (timezone: string, userId: number) => Promise<string>
   /** Optional: a summary request is ignored while it is not wired. */
@@ -43,6 +58,9 @@ type Deps = AddExpensesDeps & {
   ) => Promise<void>
   /** Today's and the month's balance; null when the month has no budget. Unwired, GET_BALANCE is ignored. */
   getBalance?: () => Promise<Balance | null>
+  /** Live expenses a bot message confirmed. Unwired (or without updateExpense), replies never edit. */
+  findExpensesByBotMessage?: (telegramBotMessageId: number) => Promise<StoredExpense[]>
+  updateExpense?: (id: number, changes: ExpenseChanges) => Promise<StoredExpense | undefined>
 }
 
 type ClockedDeps = Deps & { now: () => Date }
@@ -86,15 +104,36 @@ export function createHandleMessage({
     if (await answerCurrencyQuestion(deps, { userId: user.id, message, timezone })) return
     if (await answerDatesQuestion(deps, { userId: user.id, message, timezone })) return
 
-    const simple = parseSimple(message.text)
-    if (simple) {
-      const item: ExpenseItem = { ...simple, date: null }
-      await addExpenses(deps, { userId: user.id, message, items: [item], timezone })
-      return
+    const linked = await linkedExpenses(deps, message)
+    if (linked.length === 0) {
+      const simple = parseSimple(message.text)
+      if (simple) {
+        const item: ExpenseItem = { ...simple, date: null }
+        await addExpenses(deps, { userId: user.id, message, items: [item], timezone })
+        return
+      }
     }
 
-    const classification = await classifyOrLog(deps, message.text, timezone)
+    const [only] = linked
+    const classification = await classifyOrLog(deps, {
+      text: message.text,
+      timezone,
+      linkedExpense:
+        only && linked.length === 1
+          ? {
+              amount: only.originalAmount,
+              currency: only.originalCurrency,
+              category: only.category,
+              description: only.description,
+            }
+          : undefined,
+    })
     if (!classification) return
+
+    if (classification.intent === 'EDIT_EXPENSE' && classification.changes && linked.length > 0) {
+      await editExpense(deps, { message, linked, changes: classification.changes, timezone })
+      return
+    }
 
     if (classification.intent === 'HELP') {
       await deps.sendMessage({
@@ -193,14 +232,70 @@ async function setBudget(
   await reply(budgetSetReply(stored.monthlyAmount, stored.effectiveFrom))
 }
 
-async function classifyOrLog(deps: ClockedDeps, text: string, timezone: string, now = deps.now()) {
+async function classifyOrLog(
+  deps: ClockedDeps,
+  input: Omit<Parameters<Deps['classify']>[0], 'now'> & { now?: Date },
+) {
   try {
-    return await deps.classify({ text, now, timezone })
+    return await deps.classify({ ...input, now: input.now ?? deps.now() })
   } catch (error) {
     const reason = error instanceof Error ? `${error.name}: ${error.message}` : 'unknown error'
     console.error(`handle-message: classify failed (${reason})`)
     return undefined
   }
+}
+
+/** The live expenses the replied-to bot message confirmed; none for a non-reply or when editing is unwired. */
+async function linkedExpenses(deps: Deps, message: TelegramMessage) {
+  if (message.replyToMessageId === undefined) return []
+  if (!deps.findExpensesByBotMessage || !deps.updateExpense) return []
+  return deps.findExpensesByBotMessage(message.replyToMessageId)
+}
+
+/**
+ * Applies a reply's edit to the one expense its confirmation names and confirms it with the balance,
+ * re-linking the expense to the new confirmation. Refuses expenses of closed months, before or after
+ * the edit, and asks which one when the confirmation names several.
+ */
+async function editExpense(
+  deps: ClockedDeps,
+  input: {
+    message: TelegramMessage
+    linked: StoredExpense[]
+    changes: EditChanges
+    timezone: string
+  },
+) {
+  const { message, linked, changes, timezone } = input
+  const reply = (text: string) =>
+    deps.sendMessage({ chatId: message.chatId, text, replyToMessageId: message.messageId })
+  if (linked.length > 1) {
+    await reply(WHICH_EXPENSE)
+    return
+  }
+  const [expense] = linked
+  const { updateExpense } = deps
+  if (!expense || !updateExpense)
+    throw new Error('editExpense needs one linked expense and updateExpense')
+
+  let edited: StoredExpense | undefined = expense
+  // A row written after the reply was sent was already edited by it (a redelivery after a failed
+  // reply), so it is only confirmed again. Telegram dates are whole seconds, so the reply counts as
+  // sent at the start of its second.
+  // ponytail: a reply sent within the same second the row was last written is taken as applied; a column naming the last edit's message if that ever happens.
+  if (expense.updatedAt <= message.sentAt) {
+    const fields = editedFields(expense, changes, timezone)
+    const now = deps.now()
+    if (isClosedMonth(expense, now, timezone) || isClosedMonth(fields, now, timezone)) {
+      await reply(EXPENSE_MONTH_CLOSED)
+      return
+    }
+    edited = await applyExpenseEdit({ convert: deps.convert, updateExpense }, expense, fields)
+    // Deleted between the lookup and the update.
+    if (!edited) return
+  }
+  const { messageId } = await reply(await confirmationText(deps, [edited], 'Atualizado'))
+  await deps.setBotMessageId([edited.id], messageId)
 }
 
 /** The kind of question a reply answers, judged by its text alone; the day only decides parseability. */
@@ -324,12 +419,11 @@ async function completeQuestion(
 
   const { originalSentAt } = request
   // The request stays open when the classifier is down, so another reply can still complete it.
-  const classification = await classifyOrLog(
-    deps,
-    request.originalMessage,
+  const classification = await classifyOrLog(deps, {
+    text: request.originalMessage,
     timezone,
-    originalSentAt,
-  )
+    now: originalSentAt,
+  })
   if (!classification) return true
   if (classification.intent === 'ADD_EXPENSE') {
     const items = complete(classification.items)

@@ -36,19 +36,23 @@ const money = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximum
 /** A decimal string in Brazilian notation ('15000.5' -> '15.000,50'). */
 export const formatAmount = (amount: string) => money.format(Number(amount))
 
-function confirmationLine(row: ReplyRow): string {
+function confirmationLine(row: ReplyRow, verb: string): string {
   const label = CATEGORY_LABELS_PT[row.category]
   if (row.originalCurrency === 'BRL') {
-    return `Registrado: R$ ${formatAmount(row.originalAmount)} · ${label} · ${row.description}`
+    return `${verb}: R$ ${formatAmount(row.originalAmount)} · ${label} · ${row.description}`
   }
   const brl =
     row.conversionStatus === 'converted' && row.baseAmount !== null
       ? `R$ ${formatAmount(row.baseAmount)}`
       : 'conversão pendente'
-  return `Registrado: ${formatAmount(row.originalAmount)} ${row.originalCurrency} · ${label} · ${row.description} · ${brl}`
+  return `${verb}: ${formatAmount(row.originalAmount)} ${row.originalCurrency} · ${label} · ${row.description} · ${brl}`
 }
 
-/** One `Registrado:` line per stored row, in the order given. */
-export function buildConfirmation(rows: ReplyRow[]): string {
-  return rows.map(confirmationLine).join('\n')
+/** One `Registrado:` line (or `verb`) per stored row, in the order given. */
+export function buildConfirmation(rows: ReplyRow[], verb = 'Registrado'): string {
+  return rows.map((row) => confirmationLine(row, verb)).join('\n')
 }
+
+export const EXPENSE_MONTH_CLOSED = 'Esse gasto é de um mês já fechado e não pode ser alterado.'
+
+export const WHICH_EXPENSE = 'Essa confirmação tem mais de um gasto. Qual deles?'

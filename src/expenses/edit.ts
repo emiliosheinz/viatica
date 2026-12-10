@@ -1,0 +1,95 @@
+import type { ExpenseChanges, StoredExpense } from '../db/expenses.ts'
+import type { Conversion } from '../fx/convert.ts'
+import { rateDay } from '../fx/convert.ts'
+import type { Classification } from '../llm/classify.ts'
+import { localDay, monthOf } from '../time/timezone.ts'
+import { statedUsage } from './add-expenses.ts'
+
+export type EditChanges = NonNullable<Classification['changes']>
+
+type EditedFields = Required<
+  Pick<
+    ExpenseChanges,
+    | 'originalAmount'
+    | 'originalCurrency'
+    | 'category'
+    | 'description'
+    | 'purchasedAt'
+    | 'usageStart'
+    | 'usageEnd'
+  >
+>
+
+/** Whether the expense's usage starts in a month before the current local one; such expenses are locked. */
+export function isClosedMonth(
+  expense: Pick<StoredExpense, 'usageStart'>,
+  now: Date,
+  timezone: string,
+) {
+  return monthOf(expense.usageStart) < monthOf(localDay(now, timezone))
+}
+
+/**
+ * The expense's fields once the changes apply. A new date moves a single-day usage that was the old
+ * purchase day; a stated usage period replaces the old one unless it is invalid.
+ */
+export function editedFields(
+  expense: StoredExpense,
+  changes: EditChanges,
+  timezone: string,
+): EditedFields {
+  const purchasedAt = changes.date ? new Date(`${changes.date}T12:00:00Z`) : expense.purchasedAt
+  // ponytail: a stated date is stored at noon UTC, so in zones at UTC+12 or later the old purchase day reads one day late and the usage stays put.
+  const usageWasPurchaseDay =
+    expense.usageStart === expense.usageEnd &&
+    expense.usageStart === localDay(expense.purchasedAt, timezone)
+  let usage = { usageStart: expense.usageStart, usageEnd: expense.usageEnd }
+  if (changes.date && usageWasPurchaseDay) {
+    usage = { usageStart: changes.date, usageEnd: changes.date }
+  }
+  if (changes.usageStart || changes.usageEnd) {
+    const usageStart = changes.usageStart ?? expense.usageStart
+    const singleDay = changes.usageStart && expense.usageStart === expense.usageEnd
+    const usageEnd = changes.usageEnd ?? (singleDay ? usageStart : expense.usageEnd)
+    usage = statedUsage({ usageStart, usageEnd }) ?? usage
+  }
+  return {
+    originalAmount: changes.amount != null ? changes.amount.toFixed(2) : expense.originalAmount,
+    originalCurrency: changes.currency ?? expense.originalCurrency,
+    category: changes.category ?? expense.category,
+    description: changes.description ?? expense.description,
+    purchasedAt,
+    ...usage,
+  }
+}
+
+/**
+ * Writes the edited fields to the expense, reconverting to BRL with the rate of its purchase day when
+ * the amount, currency or date changed. Undefined when the expense is gone or soft-deleted.
+ */
+export async function applyExpenseEdit(
+  deps: {
+    convert: (amount: number, currency: string, day: string) => Promise<Conversion>
+    updateExpense: (id: number, changes: ExpenseChanges) => Promise<StoredExpense | undefined>
+  },
+  expense: StoredExpense,
+  fields: EditedFields,
+) {
+  const reconvert =
+    fields.originalAmount !== expense.originalAmount ||
+    fields.originalCurrency !== expense.originalCurrency ||
+    fields.purchasedAt.getTime() !== expense.purchasedAt.getTime()
+  if (!reconvert) return deps.updateExpense(expense.id, fields)
+
+  const conversion = await deps.convert(
+    Number(fields.originalAmount),
+    fields.originalCurrency,
+    rateDay(fields.purchasedAt),
+  )
+  return deps.updateExpense(expense.id, {
+    ...fields,
+    baseAmount: conversion.status === 'converted' ? conversion.baseAmount.toFixed(2) : null,
+    exchangeRate: conversion.status === 'converted' ? String(conversion.rate) : null,
+    conversionStatus: conversion.status,
+  })
+}
