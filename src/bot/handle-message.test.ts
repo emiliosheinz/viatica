@@ -430,8 +430,13 @@ describe('ADD_EXPENSE usage periods', () => {
     [
       'a round-trip flight',
       'flight to Lisbon on 10/05, back 30/05, 4000 reais',
-      { category: 'transport' as const, usageStart: '2026-05-10', usageEnd: '2026-05-10' },
-      ['2026-05-10', '2026-05-10'],
+      {
+        category: 'transport' as const,
+        flight: true,
+        usageStart: '2026-05-10',
+        usageEnd: '2026-05-30',
+      },
+      ['2026-05-10', '2026-05-30'],
     ],
     // The update is sent 2025-12-06 in Asia/Tokyo, the fake group timezone.
     ['no period', 'lunch 50 reais downtown', {}, ['2025-12-06', '2025-12-06']],

@@ -172,7 +172,7 @@ describe('stated dates kept as written', () => {
     expect(s.sendMessage.mock.calls[0]?.[0].text).toBe(DATES_QUESTION)
   })
 
-  it('saves a flight stored on its outbound day under a stated range', async () => {
+  it('saves a round-trip flight over its stated range', async () => {
     const s = setup({
       classification: {
         intent: 'ADD_EXPENSE',
@@ -181,8 +181,9 @@ describe('stated dates kept as written', () => {
             ...airbnb,
             category: 'transport',
             description: 'voo',
+            flight: true,
             usageStart: '2026-12-20',
-            usageEnd: null,
+            usageEnd: '2026-12-25',
           },
         ],
       },
@@ -190,7 +191,7 @@ describe('stated dates kept as written', () => {
 
     await s.post(updateWith('voo 2000 reais de 20/12 a 25/12', 42, askedAt))
 
-    expect(s.inserted[0]?.[0]).toMatchObject({ usageStart: '2026-12-20' })
+    expect(s.inserted[0]?.[0]).toMatchObject({ usageStart: '2026-12-20', usageEnd: '2026-12-25' })
   })
 
   it('saves a stay that crosses New Year', async () => {

@@ -20,6 +20,7 @@ import {
   confirmationText,
   confirmExpenses,
   type ExpenseItem,
+  flightNeeds,
   hasUnclearPeriod,
   statedUsage,
 } from '../expenses/add-expenses.ts'
@@ -37,6 +38,7 @@ import {
   parseCurrencyReply,
   parseDatesReply,
   parseSimple,
+  parseStayReply,
   parseYesNo,
   statedDateRange,
 } from '../expenses/parse-simple.ts'
@@ -60,12 +62,16 @@ import {
   EXPENSE_MONTH_CLOSED,
   EXPENSE_NOT_FOUND,
   editCountChanged,
+  FLIGHT_NOT_UNDERSTOOD,
+  FLIGHT_QUESTION,
   HELP,
   latestExpensesReply,
   NEW_EXPENSE_MONTH_CLOSED,
   NOT_UNDERSTOOD,
   QUESTION_EXPIRED,
   REQUEST_EXPIRED,
+  STAY_NOT_UNDERSTOOD,
+  STAY_QUESTION,
   TIMEZONE_NOT_RECOGNIZED,
   timezoneReply,
   timezoneSetReply,
@@ -190,13 +196,16 @@ export function createHandleMessage({
     if (stored.length > 0) {
       await confirmExpenses(deps, message, stored, user.id)
       // An answer that completed an expense may have crashed before closing its question.
-      const answered = answeredType(message.text, message.sentAt)
-      if (message.replyToMessageId !== undefined && answered) {
+      const answered = answeredTypes(message.text, message.sentAt)
+      if (message.replyToMessageId !== undefined) {
         const question = { telegramBotMessageId: message.replyToMessageId, userId: user.id }
-        // Only a question of the kind the reply answers; a dated expense replying to a currency
+        // Only a question of a kind the reply answers; a dated expense replying to a currency
         // question was stored as its own expense and leaves that question open.
-        if (await deps.findPendingRequest({ ...question, type: answered, at: message.sentAt })) {
-          await deps.deletePendingRequest(question)
+        for (const type of answered) {
+          if (await deps.findPendingRequest({ ...question, type, at: message.sentAt })) {
+            await deps.deletePendingRequest(question)
+            break
+          }
         }
       }
       return
@@ -207,6 +216,7 @@ export function createHandleMessage({
     const timezone = await deps.getTimezone()
     if (await answerCurrencyQuestion(deps, { userId: user.id, message, timezone })) return
     if (await answerDatesQuestion(deps, { userId: user.id, message, timezone })) return
+    if (await answerStayQuestion(deps, { userId: user.id, message, timezone })) return
     if (await answerDeleteQuestion(deps, { userId: user.id, message })) return
     if (await answerChooseQuestion(deps, { userId: user.id, message, timezone })) return
 
@@ -351,6 +361,7 @@ async function handleNewMessage(
   }
   if (classification.intent !== 'ADD_EXPENSE' || classification.items.length === 0) {
     await rejectDatesAnswer(deps, { userId: userId, message })
+    await rejectStayAnswer(deps, { userId: userId, message })
     return
   }
   const missing = impossibleDate(message.text)
@@ -380,21 +391,42 @@ async function handleNewMessage(
     })
     return
   }
-  if (items.some((item) => item.currency === null)) {
-    await ask(deps, {
-      userId: userId,
-      message,
-      type: 'currency',
-      text: currencyQuestion(missingCurrency(items)),
-    })
+  const checked = keepStatedDates(message.text, items)
+  const question = nextQuestion(checked)
+  if (question?.type === 'stay' && inClosedMonth(checked, message.sentAt, timezone)) {
+    await sendClosedMonth(deps, message)
     return
   }
-  const checked = keepStatedDates(message.text, items)
-  if (checked.some(hasUnclearPeriod)) {
-    await ask(deps, { userId: userId, message, type: 'dates', text: DATES_QUESTION })
+  if (question) {
+    await ask(deps, { userId: userId, message, ...question })
     return
   }
   await addNewExpenses(deps, { userId: userId, message, items: checked, timezone })
+}
+
+const stayPayloadSchema = z.object({ outbound: z.iso.date().nullable() })
+
+/**
+ * The question the items still need before they are saved, in the order the bot asks: the currency,
+ * then a flight's stay (with its day when that is unknown too), then the dates of a vague period.
+ */
+function nextQuestion(
+  items: ExpenseItem[],
+): { type: PendingRequest['type']; text: string; payload?: unknown } | undefined {
+  if (items.some((item) => item.currency === null)) {
+    return { type: 'currency', text: currencyQuestion(missingCurrency(items)) }
+  }
+  const flights = items.filter((item) => flightNeeds(item))
+  const [flight] = flights
+  if (flight) {
+    // ponytail: one outbound day per question; flights on different days in one message share the first one's.
+    const dayKnown = flights.every((item) => flightNeeds(item) === 'stay')
+    return dayKnown
+      ? { type: 'stay', text: STAY_QUESTION, payload: { outbound: flight.usageStart } }
+      : { type: 'stay', text: FLIGHT_QUESTION, payload: { outbound: null } }
+  }
+  if (items.some(hasUnclearPeriod)) return { type: 'dates', text: DATES_QUESTION }
+  return undefined
 }
 
 /**
@@ -408,9 +440,9 @@ function keepStatedDates(text: string, items: ExpenseItem[]) {
   const periods = items.filter((item) => item.usageStart)
   const [period] = periods
   if (!dates || periods.length !== 1 || !period?.usageStart) return items
-  // A one-day non-lodging period (a round-trip flight's outbound day) keeps only the first date.
+  // A one-day period of other transport (a bus there and back) keeps only the first date.
   const oneDay = !period.usageEnd || period.usageEnd === period.usageStart
-  const days = oneDay && period.category !== 'lodging' ? 1 : 2
+  const days = oneDay && period.category !== 'lodging' && !period.flight ? 1 : 2
   const kept = [period.usageStart, period.usageEnd]
     .slice(0, days)
     .every(
@@ -435,12 +467,23 @@ function summaryFilter(
 /** Saves new expenses unless one falls in a closed month; then nothing is saved and the user is told. */
 async function addNewExpenses(deps: Deps, input: Parameters<typeof addExpenses>[1]) {
   const { message, items, timezone } = input
-  const closed = items.some((item) => {
+  if (!inClosedMonth(items, message.sentAt, timezone)) return addExpenses(deps, input)
+  await sendClosedMonth(deps, message)
+}
+
+/** Whether an item's usage starts in a closed month; a flight's by its outbound day even before its stay is known. */
+function inClosedMonth(items: ExpenseItem[], sentAt: Date, timezone: string) {
+  return items.some((item) => {
     const usageStart =
-      statedUsage(item)?.usageStart ?? item.date ?? localDay(message.sentAt, timezone)
-    return isClosedMonth({ usageStart }, message.sentAt, timezone)
+      statedUsage(item)?.usageStart ??
+      (item.flight ? item.usageStart : null) ??
+      item.date ??
+      localDay(sentAt, timezone)
+    return isClosedMonth({ usageStart }, sentAt, timezone)
   })
-  if (!closed) return addExpenses(deps, input)
+}
+
+async function sendClosedMonth(deps: Deps, message: TelegramMessage) {
   await deps.sendMessage({
     chatId: message.chatId,
     text: NEW_EXPENSE_MONTH_CLOSED,
@@ -883,7 +926,7 @@ async function applyEditedMessage(deps: ClockedDeps, message: TelegramMessage, u
   const { items, byClassifier, noExpense } = extracted
   if (noExpense) {
     // An edited answer (currency or dates) is not an expense: deleting the rows it completed is not what editing a reply means.
-    if (answeredType(message.text, message.sentAt)) {
+    if (answeredTypes(message.text, message.sentAt).length > 0) {
       await reply(EDIT_NOT_APPLIED)
       return
     }
@@ -1007,17 +1050,21 @@ async function extractItems(
   return { items, byClassifier: true, noExpense }
 }
 
-/** The kind of question a reply answers, judged by its text alone; the day only decides parseability. */
-function answeredType(text: string, sentAt: Date): PendingRequest['type'] | undefined {
-  if (parseCurrencyReply(text)) return 'currency'
-  if (parseDatesReply(text, sentAt.toISOString().slice(0, 10))) return 'dates'
-  return undefined
+/** The kinds of question a reply could answer, judged by its text alone; the day only decides parseability. */
+function answeredTypes(text: string, sentAt: Date): PendingRequest['type'][] {
+  const day = sentAt.toISOString().slice(0, 10)
+  const types: PendingRequest['type'][] = []
+  if (parseCurrencyReply(text)) types.push('currency')
+  if (parseDatesReply(text, day)) types.push('dates')
+  // A stay answer reads against an outbound day; the reply's own day stands in for it.
+  if (parseStayReply(text, day, day) || parseStayReply(text, null, day)) types.push('stay')
+  return types
 }
 
 // The currency of a currency answer, appended to the original text when the dates are asked next.
 const NOTED_CURRENCY = / \(([A-Z]{3})\)$/
 
-/** Saves nothing yet: asks once for what the message lacks (currency or dates) and waits for the reply. */
+/** Saves nothing yet: asks once for what the message lacks (currency, a flight's stay or dates) and waits for the reply. */
 async function ask(
   deps: ClockedDeps,
   input: {
@@ -1114,6 +1161,38 @@ async function answerDatesQuestion(
   })
 }
 
+/**
+ * Completes the flight of an open stay question when the message is its author's in-time reply naming
+ * the stay (and the outbound day, when the question asked for it too). The stay goes to every flight
+ * still lacking one; the outbound day the question was asked about wins over a re-classified one.
+ */
+async function answerStayQuestion(
+  deps: ClockedDeps,
+  input: { userId: number; message: TelegramMessage; timezone: string },
+) {
+  const { message, timezone } = input
+  return completeQuestion(deps, {
+    ...input,
+    type: 'stay',
+    fill: (request) => {
+      const outbound = stayPayloadSchema.safeParse(request.payload).data?.outbound ?? null
+      const usage = parseStayReply(
+        message.text,
+        outbound,
+        localDay(request.originalSentAt, timezone),
+      )
+      if (!usage) return undefined
+      return (items) => {
+        const noted = NOTED_CURRENCY.exec(request.originalMessage)?.[1] ?? null
+        return items.map((item) => {
+          const stayed = flightNeeds(item) ? { ...item, ...usage, duration: null } : item
+          return { ...stayed, currency: stayed.currency ?? noted }
+        })
+      }
+    },
+  })
+}
+
 /** Tells the author replying to a question that has expired (of any type) so, and closes it. Returns true when it did. */
 async function rejectExpiredAnswer(
   deps: Deps,
@@ -1123,11 +1202,13 @@ async function rejectExpiredAnswer(
   if (message.replyToMessageId === undefined || !deps.findAnyPendingRequest) return false
   // A reply with an amount ('táxi 30 reais') is an expense of its own, not a late answer.
   const { text, sentAt } = message
-  if (/\d/.test(text) && !CHOICE.test(text) && !answeredType(text, sentAt)) return false
+  if (/\d/.test(text) && !CHOICE.test(text) && answeredTypes(text, sentAt).length === 0) {
+    return false
+  }
   const question = { telegramBotMessageId: message.replyToMessageId, userId }
   const request = await deps.findAnyPendingRequest(question)
   if (!request || request.expiresAt > message.sentAt) return false
-  const asksForExpense = request.type === 'currency' || request.type === 'dates'
+  const asksForExpense = ['currency', 'dates', 'stay'].includes(request.type)
   await deps.sendMessage({
     chatId: message.chatId,
     text: asksForExpense ? QUESTION_EXPIRED : REQUEST_EXPIRED,
@@ -1155,6 +1236,25 @@ async function rejectDatesAnswer(deps: Deps, input: { userId: number; message: T
   })
 }
 
+/** Asks the author of an open stay question for an estimate when their reply gave no stay; the question stays open. */
+async function rejectStayAnswer(deps: Deps, input: { userId: number; message: TelegramMessage }) {
+  const { userId, message } = input
+  if (message.replyToMessageId === undefined) return
+  const request = await deps.findPendingRequest({
+    telegramBotMessageId: message.replyToMessageId,
+    userId,
+    type: 'stay',
+    at: message.sentAt,
+  })
+  if (!request) return
+  const outbound = stayPayloadSchema.safeParse(request.payload).data?.outbound ?? null
+  await deps.sendMessage({
+    chatId: message.chatId,
+    text: outbound ? STAY_NOT_UNDERSTOOD : FLIGHT_NOT_UNDERSTOOD,
+    replyToMessageId: message.messageId,
+  })
+}
+
 /**
  * Finishes an open question for a reply: re-classifies the original message, fills what it lacked
  * with `fill`'s answer, saves it and closes the question. The expense is keyed by the reply, so a
@@ -1169,7 +1269,7 @@ async function completeQuestion(
     message: TelegramMessage
     timezone: string
     type: PendingRequest['type']
-    /** A currency answer that leaves a period unclear asks for the dates instead of saving; the ISO code is added to the original text. */
+    /** A currency answer that leaves a period or a flight's stay unclear asks for it instead of saving; the ISO code is added to the original text. */
     followUp?: string
     /** The reply is no known currency word: the original text with the reply appended is re-classified, and a currency it still lacks leaves the question open. */
     reclassify?: boolean
@@ -1210,33 +1310,34 @@ async function completeQuestion(
   if (classification.intent === 'ADD_EXPENSE') {
     const stated = withAmounts(classification.items)
     const completed = stated && complete(stated)
-    // A dates answer already replaced the stated period, which keepStatedDates would flag again.
+    // A dates or stay answer already replaced the stated period, which keepStatedDates would flag again.
     const items =
-      type === 'dates' || !completed
+      type === 'dates' || type === 'stay' || !completed
         ? completed
         : keepStatedDates(request.originalMessage, completed)
     if (reclassify && items?.some((item) => item.currency === null)) return notUnderstood()
+    const question = items && nextQuestion(items)
     if (!items) {
       await deps.sendMessage({
         chatId: message.chatId,
         text: AMOUNT_MISSING,
         replyToMessageId: message.messageId,
       })
-    } else if (items.some((item) => item.currency === null)) {
+    } else if (question?.type === 'currency') {
       // The re-classified text lost the currency; ask again rather than drop the expense.
       await ask(deps, {
         userId,
         message,
-        type: 'currency',
-        text: currencyQuestion(missingCurrency(items)),
+        ...question,
         original: { message: request.originalMessage, sentAt: originalSentAt },
       })
-    } else if (items.some(hasUnclearPeriod)) {
+    } else if (question?.type === 'stay' && inClosedMonth(items, originalSentAt, timezone)) {
+      await sendClosedMonth(deps, message)
+    } else if (question) {
       await ask(deps, {
         userId,
         message,
-        type: 'dates',
-        text: DATES_QUESTION,
+        ...question,
         original: {
           message: followUp ? `${request.originalMessage} (${followUp})` : request.originalMessage,
           sentAt: originalSentAt,
