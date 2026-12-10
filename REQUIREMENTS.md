@@ -55,7 +55,7 @@ Each message is classified into a typed action (intent): ADD_EXPENSE, EDIT_EXPEN
 - Extract amount, currency, category, description, author and date (default: now). If the message has no currency, nothing is saved: the bot asks for the currency by replying to the message (e.g., "Which currency? Reais, euros, dollars…"). The answer only counts as a reply to the bot's question, sent within 10 minutes; then the expense is recorded. After that, the request expires and the message is discarded.
 - A message with several expenses (e.g., "lunch 50 reais and uber 20 reais") creates one expense per item, confirmed together in a single reply.
 - Convert to Brazilian reais (BRL), the base currency, keeping the original amount, the original currency and the rate used.
-- Reply with a short confirmation and the day's remaining balance.
+- Reply with a short confirmation, the day's remaining balance and the month's remaining balance.
 - Store the ID of the bot's confirmation message with the expense.
 - With no budget set, expenses are recorded normally and the confirmation says "No budget set".
  
@@ -84,7 +84,7 @@ Each message is classified into a typed action (intent): ADD_EXPENSE, EDIT_EXPEN
 ### FR6 — Daily limit
  
 - Dynamic calculation: (month's budget − all expenses allocated to the month by usage date, including future nights already paid) ÷ remaining days, including today.
-- This way, a more expensive day is spread across the rest of the month. When the day's limit is exceeded, the bot warns, and the excess reduces the following days. The bot also warns once when the month's spending reaches 80% of the monthly budget.
+- This way, a more expensive day is spread across the rest of the month. When the day's limit is exceeded, the excess reduces the following days: confirmations then show the month's remaining balance and the new daily limit for the rest of the month instead of the day's balance. The exceeded warning appears only when the confirmed expense counts on today, so an expense for another day does not repeat it. The bot also warns once when the month's spending reaches 80% of the monthly budget.
 - Shown in every confirmation and on request ("how much is left today?").
  
 ### FR7 — Queries and summaries

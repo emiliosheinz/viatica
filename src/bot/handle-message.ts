@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { BUDGET_NOT_IN_REAIS, budgetSetReply, budgetStart } from '../budget/budgets.ts'
-import { type Balance, balanceLine, balanceReply } from '../budget/daily-limit.ts'
+import { type Balance, balanceReply } from '../budget/daily-limit.ts'
 import type { ExpenseChanges, StoredExpense } from '../db/expenses.ts'
 import type { NewPendingRequest, PendingRequest } from '../db/pending-requests.ts'
 import {
@@ -516,8 +516,8 @@ async function answerDeleteQuestion(
       const { expenseIds } = deletePayloadSchema.parse(request.payload)
       await deps.softDeleteExpenses(expenseIds)
       await reply(
-        deps.getDailyBalance
-          ? `${EXPENSE_DELETED}\n${balanceLine(await deps.getDailyBalance())}`
+        deps.balanceLines
+          ? [EXPENSE_DELETED, ...(await deps.balanceLines([]))].join('\n')
           : EXPENSE_DELETED,
       )
     } else {

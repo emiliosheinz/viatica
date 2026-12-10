@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createApp } from '../app.ts'
-import type { DailyBalance } from '../budget/daily-limit.ts'
 import type { ExpenseChanges, NewExpense, StoredExpense } from '../db/expenses.ts'
 import type { NewPendingRequest, PendingRequest } from '../db/pending-requests.ts'
 import type { Classification } from '../llm/classify.ts'
@@ -109,11 +108,7 @@ function setup({
       },
       findLatestExpenses: async () => recent,
       findLiveExpensesByIds: async (ids) => recent.filter((row) => ids.includes(row.id)),
-      getDailyBalance: async (): Promise<DailyBalance | null> => ({
-        dailyLimit: 50_000,
-        spentToday: 18_750,
-        leftToday: 31_250,
-      }),
+      balanceLines: async () => ['Restam hoje: R$ 312,50', 'Restam no mês: R$ 9.000,00'],
       budgetNotes,
       findExpensesByBotMessage: async (botMessageId) =>
         botMessageId === confirmationId ? linked : [],

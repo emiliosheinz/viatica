@@ -1,5 +1,4 @@
 import { z } from 'zod'
-import { balanceLine, type DailyBalance } from '../budget/daily-limit.ts'
 import type { NewExpense, StoredExpense } from '../db/expenses.ts'
 import type { Conversion } from '../fx/convert.ts'
 import { rateDay } from '../fx/convert.ts'
@@ -71,9 +70,9 @@ type ConfirmDeps = {
     replyToMessageId?: number
   }) => Promise<{ messageId: number }>
   setBotMessageId: (ids: number[], botMessageId: number) => Promise<void>
-  /** When given, every confirmation ends with the balance line; null means no budget for the month. */
-  getDailyBalance?: () => Promise<DailyBalance | null>
-  /** When given, the budget lines for the confirmed rows (future-month and 80% alerts) follow the balance line. */
+  /** When given, every confirmation ends with the balance lines for the confirmed rows. */
+  balanceLines?: (rows: StoredExpense[]) => Promise<string[]>
+  /** When given, the budget lines for the confirmed rows (future-month and 80% alerts) follow the balance lines. */
   budgetNotes?: (rows: StoredExpense[]) => Promise<string[]>
 }
 
@@ -83,21 +82,21 @@ type Deps = ConfirmDeps & {
   findExpensesByMessage: (telegramUserMessageId: number) => Promise<StoredExpense[]>
 }
 
-/** The confirmation of the rows, then the balance line and budget notes when their deps are wired. */
+/** The confirmation of the rows, then the balance lines and budget notes when their deps are wired. */
 export async function confirmationText(
-  deps: Pick<ConfirmDeps, 'getDailyBalance' | 'budgetNotes'>,
+  deps: Pick<ConfirmDeps, 'balanceLines' | 'budgetNotes'>,
   rows: StoredExpense[],
   verb?: string,
 ) {
   const lines = [buildConfirmation(rows, verb)]
-  if (deps.getDailyBalance) lines.push(balanceLine(await deps.getDailyBalance()))
+  if (deps.balanceLines) lines.push(...(await deps.balanceLines(rows)))
   if (deps.budgetNotes) lines.push(...(await deps.budgetNotes(rows)))
   return lines.join('\n')
 }
 
 /**
  * Replies once to the user's message with the stored rows that have no bot message yet, then marks
- * those rows with the reply's id, followed by the balance line when the balance dep is wired. Does
+ * those rows with the reply's id, followed by the balance lines when the balance dep is wired. Does
  * nothing when every row was already answered.
  */
 export async function confirmExpenses(

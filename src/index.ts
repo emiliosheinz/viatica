@@ -4,7 +4,7 @@ import { serve } from '@hono/node-server'
 import { createApp } from './app.ts'
 import { createHandleMessage } from './bot/handle-message.ts'
 import { budgetNotes } from './budget/alerts.ts'
-import { getBalance, getDailyBalance } from './budget/daily-limit.ts'
+import { confirmationBalance, getBalance } from './budget/daily-limit.ts'
 import { claimBudgetAlert } from './db/budget-alerts.ts'
 import { getBudgetForMonth, setBudget } from './db/budgets.ts'
 import { createDb } from './db/client.ts'
@@ -91,7 +91,7 @@ const handleMessage = createHandleMessage({
   softDeleteExpenses: (ids) => softDeleteExpenses(db, ids),
   findLatestExpenses: (userId) => findLatestExpenses(db, userId, RECENT_EXPENSE_LIMIT),
   findLiveExpensesByIds: (ids) => findLiveExpensesByIds(db, ids),
-  getDailyBalance: () => getDailyBalance(balanceDeps, new Date()),
+  balanceLines: (rows) => confirmationBalance(balanceDeps, rows, new Date()),
   getBalance: () => getBalance(balanceDeps, new Date()),
   budgetNotes: (rows) =>
     budgetNotes(
