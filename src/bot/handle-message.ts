@@ -68,6 +68,10 @@ type Deps = AddExpensesDeps & {
   findPendingRequest: (
     query: Pick<PendingRequest, 'telegramBotMessageId' | 'userId' | 'type'> & { at: Date },
   ) => Promise<PendingRequest | undefined>
+  /** Unwired, a plain 'sim' or 'não' does not answer a delete question; only a reply to it does. */
+  findLatestPendingRequest?: (
+    query: Pick<PendingRequest, 'userId' | 'type'> & { at: Date },
+  ) => Promise<PendingRequest | undefined>
   deletePendingRequest: (
     query: Pick<PendingRequest, 'telegramBotMessageId' | 'userId'>,
   ) => Promise<void>
@@ -482,24 +486,35 @@ async function askDelete(
 
 /**
  * Answers the author's in-time reply to a delete question: 'sim' soft-deletes the expenses and replies
- * with the balance, 'não' keeps them, anything else asks again. Returns false when the message is
- * not such a reply, so it is handled as a new message.
+ * with the balance, 'não' keeps them, anything else asks again. A plain message that reads as 'sim' or
+ * 'não' answers the author's latest open delete question the same way. Returns false when the message
+ * is not such an answer, so it is handled as a new message.
  */
 async function answerDeleteQuestion(
   deps: ClockedDeps,
   input: { userId: number; message: TelegramMessage },
 ) {
   const { userId, message } = input
-  if (message.replyToMessageId === undefined || !deps.softDeleteExpenses) return false
-  const question = { telegramBotMessageId: message.replyToMessageId, userId }
-  const request = await deps.findPendingRequest({
-    ...question,
-    type: 'confirm_delete',
-    at: message.sentAt,
-  })
-  if (!request) return false
-
+  if (!deps.softDeleteExpenses) return false
   const answer = parseYesNo(message.text)
+  const request =
+    message.replyToMessageId !== undefined
+      ? await deps.findPendingRequest({
+          telegramBotMessageId: message.replyToMessageId,
+          userId,
+          type: 'confirm_delete',
+          at: message.sentAt,
+        })
+      : answer !== undefined
+        ? await deps.findLatestPendingRequest?.({
+            userId,
+            type: 'confirm_delete',
+            at: message.sentAt,
+          })
+        : undefined
+  if (!request) return false
+  const question = { telegramBotMessageId: request.telegramBotMessageId, userId }
+
   if (answer === undefined) {
     await ask(deps, {
       userId,
