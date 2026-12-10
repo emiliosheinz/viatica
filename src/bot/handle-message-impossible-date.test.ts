@@ -37,27 +37,6 @@ function updateWith(
   }
 }
 
-const stored = {
-  id: 7,
-  userId: ana.id,
-  originalAmount: '25.00',
-  originalCurrency: 'BRL',
-  baseAmount: '25.00',
-  exchangeRate: '1',
-  conversionStatus: 'converted',
-  category: 'transport',
-  description: 'uber',
-  purchasedAt: new Date(sentAt * 1000),
-  usageStart: '2025-12-06',
-  usageEnd: '2025-12-06',
-  telegramUserMessageId: 42,
-  telegramBotMessageId: 700,
-  itemIndex: 0,
-  deletedAt: null,
-  createdAt: new Date(sentAt * 1000),
-  updatedAt: new Date(sentAt * 1000),
-} as StoredExpense
-
 function setup({
   classification,
   pending,

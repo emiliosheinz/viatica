@@ -8,6 +8,8 @@ export type ReplyRow = {
   conversionStatus: 'converted' | 'pending'
   category: Category
   description: string
+  /** The usage day or period ('09/12', '20/12 a 25/12') shown after the description when it is not today. */
+  period?: string
   /** The name the expense was recorded under, shown only when it is not the sender. */
   paidBy?: string
   /** The amount label before an edit that changed the amount or currency, shown as '(antes: ...)'. */
@@ -68,16 +70,17 @@ export const formatAmount = (amount: string) => money.format(Number(amount))
 
 function confirmationLine(row: ReplyRow, verb: string): string {
   const label = CATEGORY_LABELS_PT[row.category]
+  const description = row.period ? `${row.description} · ${row.period}` : row.description
   const suffix =
     (row.paidBy ? ` · pago por ${row.paidBy}` : '') + (row.before ? ` (antes: ${row.before})` : '')
   if (row.originalCurrency === 'BRL') {
-    return `${verb}: R$ ${formatAmount(row.originalAmount)} · ${label} · ${row.description}${suffix}`
+    return `${verb}: R$ ${formatAmount(row.originalAmount)} · ${label} · ${description}${suffix}`
   }
   const brl =
     row.conversionStatus === 'converted' && row.baseAmount !== null
       ? `R$ ${formatAmount(row.baseAmount)}`
       : 'conversão pendente'
-  return `${verb}: ${formatAmount(row.originalAmount)} ${row.originalCurrency} · ${label} · ${row.description} · ${brl}${suffix}`
+  return `${verb}: ${formatAmount(row.originalAmount)} ${row.originalCurrency} · ${label} · ${description} · ${brl}${suffix}`
 }
 
 /** One `Registrado:` line (or `verb`) per stored row, in the order given. */

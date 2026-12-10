@@ -322,6 +322,8 @@ describe('answering the dates question', () => {
       conversionStatus: 'converted',
       category: 'lodging',
       description: 'Airbnb',
+      usageStart: '2026-04-20',
+      usageEnd: '2026-04-30',
     } as StoredExpense
     const s = setup({ pending: question, existing: [stored], classification: original })
 

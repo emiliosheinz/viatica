@@ -3,7 +3,7 @@ import type { NewExpense, StoredExpense } from '../db/expenses.ts'
 import type { Conversion } from '../fx/convert.ts'
 import { rateDay } from '../fx/convert.ts'
 import type { TelegramMessage } from '../telegram/update.ts'
-import { localDay } from '../time/timezone.ts'
+import { localDay, monthOf } from '../time/timezone.ts'
 import type { Category } from './categories.ts'
 import { amountLabel, buildConfirmation } from './replies.ts'
 
@@ -115,6 +115,24 @@ type ConfirmDeps = {
   balanceLines?: (rows: StoredExpense[]) => Promise<string[]>
   /** When given, the budget lines for the confirmed rows (future-month and 80% alerts) follow the balance lines. */
   budgetNotes?: (rows: StoredExpense[]) => Promise<string[]>
+  /** When given, a row not used exactly today (this month or earlier) shows its usage day or period. */
+  getTimezone?: () => Promise<string>
+  /** The server clock used with `getTimezone`; defaults to the real one. */
+  now?: () => Date
+}
+
+/** 'DD/MM', with '/YYYY' when the year is not today's. */
+function dayLabel(day: string, today: string) {
+  const label = `${day.slice(8, 10)}/${day.slice(5, 7)}`
+  return day.slice(0, 4) === today.slice(0, 4) ? label : `${label}/${day.slice(0, 4)}`
+}
+
+/** The usage day or 'start a end' of a row, or undefined when it is today or starts after this month. */
+function usagePeriod(row: Pick<StoredExpense, 'usageStart' | 'usageEnd'>, today: string) {
+  const { usageStart, usageEnd } = row
+  if (monthOf(usageStart) > monthOf(today)) return undefined
+  if (usageStart === usageEnd) return usageStart === today ? undefined : dayLabel(usageStart, today)
+  return `${dayLabel(usageStart, today)} a ${dayLabel(usageEnd, today)}`
 }
 
 type Deps = ConfirmDeps & {
@@ -137,7 +155,7 @@ function previousAmount(row: StoredExpense, previous: StoredExpense[]) {
  * balance lines and budget notes when their deps are wired.
  */
 export async function confirmationText(
-  deps: Pick<ConfirmDeps, 'balanceLines' | 'budgetNotes' | 'listUsers'>,
+  deps: Pick<ConfirmDeps, 'balanceLines' | 'budgetNotes' | 'listUsers' | 'getTimezone' | 'now'>,
   rows: StoredExpense[],
   verb?: string,
   senderId?: number,
@@ -146,8 +164,12 @@ export async function confirmationText(
 ) {
   const others = rows.some((row) => senderId !== undefined && row.userId !== senderId)
   const users = others && deps.listUsers ? await deps.listUsers() : []
+  const today = deps.getTimezone
+    ? localDay((deps.now ?? (() => new Date()))(), await deps.getTimezone())
+    : undefined
   const named = rows.map((row) => ({
     ...row,
+    period: today ? usagePeriod(row, today) : undefined,
     paidBy:
       row.userId === senderId ? undefined : users.find((user) => user.id === row.userId)?.name,
     before: previousAmount(row, previous),

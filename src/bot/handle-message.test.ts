@@ -234,7 +234,7 @@ describe('createHandleMessage', () => {
     const response = await s.post(updateWith('25 eur lunch'))
 
     expect(response.status).toBe(200)
-    expect(s.getTimezone).toHaveBeenCalledTimes(1)
+    expect(s.getTimezone).toHaveBeenCalled()
     expect(s.classify).not.toHaveBeenCalled()
     expect(s.inserted).toHaveLength(1)
     expect(s.inserted[0]).toHaveLength(1)
@@ -302,6 +302,7 @@ describe('createHandleMessage', () => {
           { amount: 20, currency: 'BRL', category: 'transport', description: 'uber', date: null },
         ],
       },
+      now: new Date((1_765_000_000 + 30) * 1000),
     })
 
     await s.post(updateWith('lunch 50 reais and uber 20 reais'))
