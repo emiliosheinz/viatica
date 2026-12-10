@@ -63,7 +63,7 @@ Each message is classified into a typed action (intent): ADD_EXPENSE, EDIT_EXPEN
  
 - If the user replies to the bot's confirmation (e.g., "actually it was 20"), edit exactly that record.
 - If the user edits the original message in Telegram (edited_message event), the linked expense is updated with the new data.
-- If it's neither a reply nor an edit, the LLM receives the author's latest expenses (with IDs) and picks which one to change.
+- If it's neither a reply nor an edit, the LLM receives the author's expenses from the last 31 days, newest first, up to 100 (with IDs) and picks which one to change.
 - When there's ambiguity, the bot confirms which record it will change before applying it.
 - Partial refund (e.g., a cancelled flight with part of the amount returned): edit the expense to the net amount. Full refund: delete the expense (FR4).
 - Expenses from closed months can't be edited or deleted. Advance purchases for future months remain editable.
@@ -72,7 +72,7 @@ Each message is classified into a typed action (intent): ADD_EXPENSE, EDIT_EXPEN
  
 - Same identification logic as FR3.
 - Soft delete, preserving history.
-- Confirmation required before deleting.
+- Confirmation required before deleting. A reply to the question, or a plain "sim"/"não" while the author's question is still open, answers it.
  
 ### FR5 — Monthly budgets with effective dates
  
@@ -117,7 +117,7 @@ Expenses count in the period they are used, not on the purchase date. E.g., flig
 - Stays are spread per night. E.g., an Airbnb from 4/20 to 5/20 counts 10 nights in April and 20 in May, spread over the days of the stay.
 - Flights count in full on the day of the outbound flight.
 - The LLM extracts the period from the message (e.g., "Airbnb Lisbon 4200 reais from 4/20 to 5/20"). If the period is vague (e.g., "Airbnb April"), the bot asks for the dates, as it does with the currency.
-- The confirmation of a future expense shows the usage month and how much is already committed in it (e.g., "Logged for April. April already has BRL 7,300 committed out of BRL 15,000").
+- The confirmation of a future expense shows the usage month and how much is already committed in it (e.g., "Logged for April. April already has BRL 7,300 committed out of BRL 15,000"). A past-dated expense (usage day before today in the group timezone) also says which day it counts for (e.g., "Lançado para 09/12", with the year when it is not the current one).
 - The 80% alert also applies to future months and fires at the time of the advance purchase.
 - The purchase date is kept for a future cash-flow report (how much left the account each month).
  
