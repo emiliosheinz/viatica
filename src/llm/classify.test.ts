@@ -203,7 +203,7 @@ describe('classify usage periods', () => {
 
     const call = JSON.stringify(primary.doGenerateCalls[0])
     expect(call).toContain('usageStart = check-in and usageEnd = check-out')
-    expect(call).toContain('usageStart = usageEnd = the outbound day')
+    expect(call).toContain('usageEnd = the return day of a round trip')
     expect(call).toContain('periodVague')
     expect(call).toContain('null when the message gives no usage days')
     expect(call).toContain('usageEnd the first occurrence on or after usageStart')

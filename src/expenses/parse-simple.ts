@@ -1,4 +1,5 @@
 import type { Category } from './categories.ts'
+import { type Duration, stayEnd } from './stay.ts'
 
 /** Words people use for a currency, lowercase and without accents, mapped to the ISO code. */
 export const CURRENCY_ALIASES: Record<string, string> = {
@@ -180,6 +181,85 @@ export function parseDatesReply(reply: string, today: string) {
   return end ? { usageStart: start, usageEnd: end } : undefined
 }
 
+const NUMBER_WORDS: Record<string, number> = {
+  um: 1,
+  uma: 1,
+  dois: 2,
+  duas: 2,
+  tres: 3,
+  quatro: 4,
+  cinco: 5,
+  seis: 6,
+  sete: 7,
+  oito: 8,
+  nove: 9,
+  dez: 10,
+  quinze: 15,
+  vinte: 20,
+  trinta: 30,
+}
+const DURATION =
+  /(?<![\d/])(\d{1,3}|um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|quinze|vinte|trinta)\s+(dias?|semanas?|mes|meses|anos?|days?|weeks?|months?|years?)\b/g
+const DURATION_UNIT: Record<string, Duration['unit']> = {
+  di: 'day',
+  da: 'day',
+  se: 'week',
+  we: 'week',
+  me: 'month',
+  mo: 'month',
+  an: 'year',
+  ye: 'year',
+}
+
+/** The one stay length a normalized text writes ('3 meses', 'uma semana'); undefined for none or several. */
+function readDuration(text: string): Duration | undefined {
+  const found = [...text.matchAll(DURATION)]
+  const [match] = found
+  if (found.length !== 1 || !match) return undefined
+  const [, amount = '', unit = ''] = match
+  const count = NUMBER_WORDS[amount] ?? Number(amount)
+  const kind = DURATION_UNIT[unit.slice(0, 2)]
+  return kind ? { count, unit: kind } : undefined
+}
+
+/**
+ * The stay a reply to the stay question names, as the flight's usage. With the outbound day known it
+ * reads only the stay: a length ('3 meses', 'uns 2 meses', '40 dias') or the day they leave ('até
+ * 10/04', '10/04', its first occurrence after the outbound day). Without it the reply must give both:
+ * '15/01, 3 meses', '15/01 até 15/04', '15/01 a 15/04'. Undefined when the reply gives less, more, or
+ * a stay that does not end after the outbound day.
+ */
+export function parseStayReply(reply: string, outbound: string | null, today: string) {
+  const text = numericDates(normalize(reply))
+  const dates = [...text.matchAll(DATE)]
+  const duration = readDuration(text)
+  // A number left outside the dates and the length ('3 a 4 meses') is a stay read wrong.
+  if (/\d/.test(text.replace(DATE, '').replace(DURATION, ''))) return undefined
+  const [first, second] = dates
+  let usage: { usageStart: string; usageEnd: string } | undefined
+  if (outbound) {
+    if (dates.length + (duration ? 1 : 0) !== 1) return undefined
+    const usageEnd = duration ? stayEnd(outbound, duration) : first && dayOnOrAfter(first, outbound)
+    usage = usageEnd ? { usageStart: outbound, usageEnd } : undefined
+  } else if (first && duration && !second) {
+    const usageStart = resolveStart(first, today, Number(today.slice(0, 4)))
+    usage = usageStart ? { usageStart, usageEnd: stayEnd(usageStart, duration) } : undefined
+  } else if (second && !duration) {
+    usage = parseDatesReply(reply, today)
+  }
+  return usage && usage.usageEnd > usage.usageStart ? usage : undefined
+}
+
+/** A date as its first occurrence on or after `from` ('YYYY-MM-DD'); its own year when it writes one. */
+function dayOnOrAfter(match: RegExpMatchArray, from: string) {
+  const [, day, month, year] = match
+  if (year) return isoDay(Number(year), Number(month), Number(day))
+  const fromYear = Number(from.slice(0, 4))
+  return [fromYear, fromYear + 1, fromYear + 2, fromYear + 3, fromYear + 4]
+    .map((candidate) => isoDay(candidate, Number(month), Number(day)))
+    .find((candidate) => candidate !== undefined && candidate >= from)
+}
+
 /** A yearless start before an end with a year: the end's year, or the year before when the period crosses New Year. */
 function periodInEndYear(first: RegExpMatchArray, second: RegExpMatchArray) {
   const [, startDay, startMonth] = first
@@ -232,11 +312,9 @@ const CATEGORY_KEYWORDS: Record<string, Category> = {
   metro: 'transport',
   onibus: 'transport',
   trem: 'transport',
-  voo: 'transport',
   gasolina: 'transport',
   bus: 'transport',
   train: 'transport',
-  flight: 'transport',
   hotel: 'lodging',
   hostel: 'lodging',
   aeroporto: 'transport',
