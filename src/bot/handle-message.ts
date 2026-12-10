@@ -104,7 +104,7 @@ export function createHandleMessage({
   const deps = { ...rest, now }
   return async ({ user, message }: { user: { id: number }; message: TelegramMessage }) => {
     if (message.kind === 'edited') {
-      await applyEditedMessage(deps, message)
+      await applyEditedMessage(deps, message, user.id)
       return
     }
 
@@ -367,7 +367,7 @@ async function actOnExpense(
     return
   }
   if (action.kind === 'edit') {
-    await editExpense(deps, { message, expense, changes: action.changes, timezone })
+    await editExpense(deps, { userId, message, expense, changes: action.changes, timezone })
   } else {
     await askDelete(deps, { userId, message, expense, timezone })
   }
@@ -419,13 +419,14 @@ async function answerChooseQuestion(
 async function editExpense(
   deps: ClockedDeps,
   input: {
+    userId: number
     message: TelegramMessage
     expense: StoredExpense
     changes: EditChanges
     timezone: string
   },
 ) {
-  const { message, expense, changes, timezone } = input
+  const { userId, message, expense, changes, timezone } = input
   const reply = (text: string) =>
     deps.sendMessage({ chatId: message.chatId, text, replyToMessageId: message.messageId })
   const { updateExpense } = deps
@@ -452,7 +453,7 @@ async function editExpense(
     // Deleted between the lookup and the update.
     if (!edited) return
   }
-  const { messageId } = await reply(await confirmationText(deps, [edited], 'Atualizado'))
+  const { messageId } = await reply(await confirmationText(deps, [edited], 'Atualizado', userId))
   await deps.setBotMessageId([edited.id], messageId)
 }
 
@@ -537,7 +538,7 @@ async function answerDeleteQuestion(
  * changed expense is in a closed month, and suggests a reply-edit when the text no longer reads as the
  * same number of expenses.
  */
-async function applyEditedMessage(deps: ClockedDeps, message: TelegramMessage) {
+async function applyEditedMessage(deps: ClockedDeps, message: TelegramMessage, userId: number) {
   const { updateExpense } = deps
   if (!updateExpense) return
   // Deleted rows still hold their item's position in the message.
@@ -585,7 +586,7 @@ async function applyEditedMessage(deps: ClockedDeps, message: TelegramMessage) {
     if (row) edited.push(row)
   }
   if (edited.length === 0) return
-  const { messageId } = await reply(await confirmationText(deps, edited, 'Atualizado'))
+  const { messageId } = await reply(await confirmationText(deps, edited, 'Atualizado', userId))
   await deps.setBotMessageId(
     edited.map((row) => row.id),
     messageId,
