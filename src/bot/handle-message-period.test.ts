@@ -22,6 +22,10 @@ function setup(
   const getBalance = vi.fn(async () => ({
     day: { dailyLimit: 50_000, spentToday: 0, leftToday: 50_000 },
     monthLeft: 1_100_000,
+    month: '2026-12',
+    budget: 1_500_000,
+    allocated: 400_000,
+    nextDayLimit: null,
   }))
   const getMonthBalance = vi.fn(async (_month: string) => january)
   const getMonthSummary = vi.fn(
@@ -85,7 +89,11 @@ const balance = (period: Classification['period']): Classification => ({
   period,
 })
 
-const TODAY_REPLY = 'Restam hoje: R$ 500,00\nRestam no mês: R$ 11.000,00'
+const TODAY_REPLY = [
+  'Restam hoje: R$ 500,00',
+  'Restam no mês: R$ 11.000,00',
+  'Orçamento de dezembro de 2026: R$ 15.000,00 · já comprometido: R$ 4.000,00',
+].join('\n')
 
 describe('balance for a named period', () => {
   it('answers another month with its budget, what is committed and what is left', async () => {
@@ -154,5 +162,31 @@ describe('summary for a named month', () => {
 
     expect(await s.ask()).toBe('Nenhum gasto neste mês.')
     expect(s.getMonthSummary).toHaveBeenCalledWith(new Date(SENT_AT * 1000))
+  })
+})
+
+describe('summary asked for a day', () => {
+  const summaryOfDay = (day: string): Classification => ({
+    intent: 'GET_SUMMARY',
+    items: [],
+    period: { day },
+  })
+
+  it('says summaries are monthly, then gives the current month for today', async () => {
+    const s = setup(summaryOfDay('2026-12-10'))
+
+    expect(await s.ask()).toBe(
+      'Resumos são por mês; segue o de dezembro de 2026.\nNenhum gasto neste mês.',
+    )
+    expect(s.getMonthSummary).toHaveBeenCalledWith(new Date(SENT_AT * 1000))
+  })
+
+  it("gives the day's month for another day", async () => {
+    const s = setup(summaryOfDay('2027-01-05'))
+
+    expect(await s.ask()).toBe(
+      'Resumos são por mês; segue o de janeiro de 2027.\nNenhum gasto em janeiro de 2027.',
+    )
+    expect(s.getMonthSummary).toHaveBeenCalledWith(new Date(SENT_AT * 1000), '2027-01', undefined)
   })
 })

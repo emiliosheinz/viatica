@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { getBudgetForMonth, setBudget } from '../../src/db/budgets.ts'
+import { findNextBudget, getBudgetForMonth, setBudget } from '../../src/db/budgets.ts'
 import { createDb } from '../../src/db/client.ts'
 import { runMigrations } from '../../src/db/migrate.ts'
 import { budgets, users } from '../../src/db/schema.ts'
@@ -170,5 +170,22 @@ describe('budgets constraints', () => {
 
     const [row] = await db.select().from(budgets)
     expect(row).toMatchObject({ baseCurrency: 'BRL', createdBy: userId })
+  })
+})
+
+describe('findNextBudget', () => {
+  it('finds the earliest budget strictly after the month, the last set winning', async () => {
+    const set = (amount: string, effectiveFrom: string) =>
+      setBudget(db, { amount, effectiveFrom, userId, telegramUserMessageId: nextMessageId() })
+    await set('10000.00', '2026-12-01')
+    await set('12000.00', '2027-01-01')
+    await set('13000.00', '2027-01-01')
+    await set('9000.00', '2027-03-01')
+
+    expect(await findNextBudget(db, '2026-12-01')).toEqual({
+      monthlyAmount: '13000.00',
+      effectiveFrom: '2027-01-01',
+    })
+    expect(await findNextBudget(db, '2027-03-01')).toBeNull()
   })
 })

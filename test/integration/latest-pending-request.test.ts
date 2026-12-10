@@ -2,7 +2,11 @@ import { eq } from 'drizzle-orm'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createDb } from '../../src/db/client.ts'
 import { runMigrations } from '../../src/db/migrate.ts'
-import { createPendingRequest, findLatestPendingRequest } from '../../src/db/pending-requests.ts'
+import {
+  createPendingRequest,
+  findLatestPendingRequest,
+  findPendingRequestsForMessage,
+} from '../../src/db/pending-requests.ts'
 import { pendingRequests, users } from '../../src/db/schema.ts'
 import { parseEnv } from '../../src/env.ts'
 
@@ -70,5 +74,36 @@ describe('findLatestPendingRequest', () => {
     expect(
       await findLatestPendingRequest(db, { userId: otherUserId, type: 'confirm_delete', at }),
     ).toBeUndefined()
+  })
+})
+
+describe('findPendingRequestsForMessage', () => {
+  const originalSentAt = new Date('2026-12-09T12:00:00.000Z')
+
+  beforeEach(async () => {
+    await db.insert(pendingRequests).values([
+      { ...question(9_000_000_521), type: 'currency' },
+      { ...question(9_000_000_522), type: 'dates' },
+      {
+        ...question(9_000_000_523),
+        type: 'currency',
+        originalSentAt: new Date('2026-12-09T13:00:00.000Z'),
+      },
+      { ...question(9_000_000_524), type: 'currency', userId: otherUserId },
+    ])
+  })
+
+  it("finds the user's open currency and dates questions about the message", async () => {
+    const rows = await findPendingRequestsForMessage(db, { userId, originalSentAt, at })
+
+    expect(rows.map((row) => row.telegramBotMessageId).sort()).toEqual([
+      9_000_000_521, 9_000_000_522,
+    ])
+  })
+
+  it('ignores expired questions', async () => {
+    expect(
+      await findPendingRequestsForMessage(db, { userId, originalSentAt, at: expiresAt }),
+    ).toEqual([])
   })
 })

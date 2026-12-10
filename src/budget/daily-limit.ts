@@ -44,8 +44,19 @@ type BalanceDeps = {
   findMonthExpenses: (monthStart: string, monthEnd: string) => Promise<Allocatable[]>
 }
 
-/** Today's balance plus what is left of the month budget (cents, negative when over budget). */
-export type Balance = { day: DailyBalance; monthLeft: number }
+/**
+ * Today's balance plus what is left of the month budget (cents, negative when over budget), the
+ * month's budget and what it has committed, and the daily limit from tomorrow on while today is
+ * overspent (null when there is no such limit to state).
+ */
+export type Balance = {
+  day: DailyBalance
+  monthLeft: number
+  month: string
+  budget: number
+  allocated: number
+  nextDayLimit: number | null
+}
 
 /** A month's budget, its expenses and the cents they allocate to it; null when it has no budget. */
 async function loadMonth(deps: BalanceDeps, month: string) {
@@ -62,15 +73,35 @@ async function loadMonth(deps: BalanceDeps, month: string) {
 
 /** The balance of the local day `now` falls on, or null when that month has no budget. */
 export async function getBalance(deps: BalanceDeps, now: Date): Promise<Balance | null> {
-  return balanceOn(deps, localDay(now, await deps.getTimezone()))
+  const today = localDay(now, await deps.getTimezone())
+  const balance = await balanceOn(deps, today)
+  if (!balance) return null
+  return { ...balance, nextDayLimit: await nextDayLimit(deps, today, balance) }
 }
 
-async function balanceOn(deps: BalanceDeps, today: string): Promise<Balance | null> {
+/**
+ * The daily limit for the rest of the month while today is overspent, as tomorrow's own limit so the
+ * figure matches what the bot reports tomorrow. Null when today is not overspent, today is the last
+ * day of the month or the month itself is over budget.
+ */
+async function nextDayLimit(deps: BalanceDeps, today: string, balance: DayBalance) {
+  const daysAfterToday = daysInMonth(today) - Number(today.slice(8))
+  if (balance.day.leftToday >= 0 || daysAfterToday === 0 || balance.monthLeft < 0) return null
+  const tomorrow = `${today.slice(0, 8)}${String(Number(today.slice(8)) + 1).padStart(2, '0')}`
+  return (await balanceOn(deps, tomorrow))?.day.dailyLimit ?? null
+}
+
+type DayBalance = Omit<Balance, 'nextDayLimit'>
+
+async function balanceOn(deps: BalanceDeps, today: string): Promise<DayBalance | null> {
   const loaded = await loadMonth(deps, monthOf(today))
   if (!loaded) return null
   return {
     day: computeDailyBalance({ budget: loaded.budget, expenses: loaded.expenses, today }),
     monthLeft: toCents(loaded.budget) - loaded.allocated,
+    month: monthOf(today),
+    budget: toCents(loaded.budget),
+    allocated: loaded.allocated,
   }
 }
 
@@ -108,10 +139,20 @@ export async function getDailyBalance(deps: BalanceDeps, now: Date) {
   return (await getBalance(deps, now))?.day ?? null
 }
 
-/** The answer to 'how much is left?': today's line, then the month's. */
+const newLimitLine = (limit: number) => `Novo limite diário até o fim do mês: ${reais(limit)}`
+
+/**
+ * The answer to 'how much is left?': today's line, the month's, the new daily limit while today is
+ * overspent, then the month's budget and what is committed.
+ */
 export function balanceReply(balance: Balance | null) {
   if (balance === null) return balanceLine(null)
-  return `${balanceLine(balance.day)}\n${monthLine(balance.monthLeft)}`
+  return [
+    balanceLine(balance.day),
+    monthLine(balance.monthLeft),
+    ...(balance.nextDayLimit === null ? [] : [newLimitLine(balance.nextDayLimit)]),
+    `Orçamento de ${monthLabel(balance.month)}: ${reais(balance.budget)} · já comprometido: ${reais(balance.allocated)}`,
+  ].join('\n')
 }
 
 /**
@@ -133,12 +174,7 @@ export async function confirmationBalance(
   const lines = rows.some((row) => allocate(row, today, today) > 0)
     ? [`Limite de hoje excedido em ${reais(day.leftToday)}`, monthLine(monthLeft)]
     : [monthLine(monthLeft)]
-  const daysAfterToday = daysInMonth(today) - Number(today.slice(8))
-  if (daysAfterToday > 0 && monthLeft >= 0) {
-    // Tomorrow's own limit, so the figure matches what the bot reports tomorrow.
-    const tomorrow = `${today.slice(0, 8)}${String(Number(today.slice(8)) + 1).padStart(2, '0')}`
-    const next = await balanceOn(deps, tomorrow)
-    if (next) lines.push(`Novo limite diário até o fim do mês: ${reais(next.day.dailyLimit)}`)
-  }
+  const next = await nextDayLimit(deps, today, balance)
+  if (next !== null) lines.push(newLimitLine(next))
   return lines
 }

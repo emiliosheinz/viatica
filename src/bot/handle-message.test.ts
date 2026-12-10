@@ -4,7 +4,7 @@ import { BUDGET_NOT_IN_REAIS } from '../budget/budgets.ts'
 import type { NewExpense, StoredExpense } from '../db/expenses.ts'
 import type { NewPendingRequest, PendingRequest } from '../db/pending-requests.ts'
 import { CATEGORY_LABELS_PT } from '../expenses/categories.ts'
-import { CURRENCY_QUESTION, HELP, TIMEZONE_NOT_RECOGNIZED } from '../expenses/replies.ts'
+import { HELP, NOT_UNDERSTOOD, TIMEZONE_NOT_RECOGNIZED } from '../expenses/replies.ts'
 import type { Conversion } from '../fx/convert.ts'
 import { type Classification, INTENTS } from '../llm/classify.ts'
 import { createHandleMessage } from './handle-message.ts'
@@ -229,7 +229,7 @@ describe('createHandleMessage', () => {
     const response = await s.post(updateWith('25 eur lunch'))
 
     expect(response.status).toBe(200)
-    expect(s.getTimezone).toHaveBeenCalledTimes(1)
+    expect(s.getTimezone).toHaveBeenCalled()
     expect(s.classify).not.toHaveBeenCalled()
     expect(s.inserted).toHaveLength(1)
     expect(s.inserted[0]).toHaveLength(1)
@@ -297,6 +297,7 @@ describe('createHandleMessage', () => {
           { amount: 20, currency: 'BRL', category: 'transport', description: 'uber', date: null },
         ],
       },
+      now: new Date((1_765_000_000 + 30) * 1000),
     })
 
     await s.post(updateWith('lunch 50 reais and uber 20 reais'))
@@ -310,7 +311,7 @@ describe('createHandleMessage', () => {
     ])
   })
 
-  it.each(INTENTS.filter((intent) => intent !== 'HELP'))(
+  it.each(INTENTS.filter((intent) => intent !== 'HELP' && intent !== 'GET_TIMEZONE'))(
     'sends and stores nothing for %s without items',
     async (intent) => {
       const s = setup({ classification: { intent, items: [] } as Classification })
@@ -343,7 +344,7 @@ describe('createHandleMessage', () => {
     expect(s.sendMessage).toHaveBeenCalledTimes(1)
     expect(s.sendMessage).toHaveBeenCalledWith({
       chatId: -100123,
-      text: CURRENCY_QUESTION,
+      text: 'Qual moeda de lunch (25)? Reais, euros, dólares…',
       replyToMessageId: 42,
     })
     expect(s.createPendingRequest).toHaveBeenCalledTimes(1)
@@ -384,7 +385,8 @@ describe('createHandleMessage', () => {
     expect(response.status).toBe(200)
     expect(s.releaseUpdate).not.toHaveBeenCalled()
     expect(s.insertExpenses).not.toHaveBeenCalled()
-    expect(s.sendMessage).not.toHaveBeenCalled()
+    expect(s.sendMessage).toHaveBeenCalledOnce()
+    expect(s.sendMessage.mock.calls[0]?.[0].text).toBe(NOT_UNDERSTOOD)
     expect(error).toHaveBeenCalled()
     expect(JSON.stringify(error.mock.calls)).not.toContain('secret lunch words')
   })
@@ -678,7 +680,6 @@ describe('answering the currency question', () => {
   it.each([
     ['a message that replies to nothing', 'euros', undefined],
     ['a reply to another message', 'euros', 778],
-    ['a reply naming no currency', 'pesos', 777],
     ['a reply with an amount of its own', 'paguei 5 euros', 777],
   ])('does not consume the question for %s', async (_case, text, replyTo) => {
     const s = setup({ pending: question, classification: { intent: 'NONE', items: [] } })

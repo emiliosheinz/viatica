@@ -1,4 +1,4 @@
-import { desc, lte, sql } from 'drizzle-orm'
+import { asc, desc, gt, lte, sql } from 'drizzle-orm'
 import type { Database } from './client.ts'
 import { budgets } from './schema.ts'
 
@@ -38,6 +38,20 @@ export async function getBudgetForMonth(db: Database['db'], monthStart: string) 
     .from(budgets)
     .where(lte(budgets.effectiveFrom, monthStart))
     .orderBy(desc(budgets.effectiveFrom), desc(budgets.createdAt), desc(budgets.id))
+    .limit(1)
+  return row ?? null
+}
+
+/**
+ * The budget taking over after `monthStart` ('YYYY-MM-01'): the earliest effective strictly after
+ * it, the last set winning within its month. Null when none follows.
+ */
+export async function findNextBudget(db: Database['db'], monthStart: string) {
+  const [row] = await db
+    .select({ monthlyAmount: budgets.monthlyAmount, effectiveFrom: budgets.effectiveFrom })
+    .from(budgets)
+    .where(gt(budgets.effectiveFrom, monthStart))
+    .orderBy(asc(budgets.effectiveFrom), desc(budgets.createdAt), desc(budgets.id))
     .limit(1)
   return row ?? null
 }

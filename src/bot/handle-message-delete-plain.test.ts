@@ -31,9 +31,12 @@ function setup(pending: PendingRequest[]) {
     sendMessage,
     createPendingRequest: async () => {},
     findPendingRequest: async () => undefined,
-    findLatestPendingRequest: async (query: { userId: number; type: string; at: Date }) =>
+    findLatestPendingRequest: async (query: { userId: number; type?: string; at: Date }) =>
       pending.find(
-        (p) => p.userId === query.userId && p.type === query.type && query.at < p.expiresAt,
+        (p) =>
+          p.userId === query.userId &&
+          (query.type === undefined || p.type === query.type) &&
+          query.at < p.expiresAt,
       ),
     deletePendingRequest: async (query: unknown) => {
       closed.push(query)

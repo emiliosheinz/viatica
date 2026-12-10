@@ -48,11 +48,13 @@ The name comes from the Latin *viaticum*: the money and provisions a traveler ca
  
 ### FR1 — Intent classification
  
-Each message is classified into a typed action (intent): ADD_EXPENSE, EDIT_EXPENSE, DELETE_EXPENSE, SET_BUDGET, SET_TIMEZONE, GET_BALANCE, GET_SUMMARY, LIST_EXPENSES and HELP. Messages that don't fit are ignored or answered with help.
+Each message is classified into a typed action (intent): ADD_EXPENSE, EDIT_EXPENSE, DELETE_EXPENSE, SET_BUDGET, SET_TIMEZONE, GET_TIMEZONE, GET_BALANCE, GET_SUMMARY, LIST_EXPENSES and HELP. Messages that don't fit are ignored or answered with help. When the classifier fails on a new message, the bot replies that it did not understand and points to /help. `/start` and `/help` (also `/start@botname`) always reply with the help text, without the classifier.
  
 ### FR2 — Add expense
  
-- Extract amount, currency, category, description, author and date (default: now). If the message has no currency, nothing is saved: the bot asks for the currency by replying to the message (e.g., "Which currency? Reais, euros, dollars…"). The answer only counts as a reply to the bot's question, sent within 10 minutes; then the expense is recorded. After that, the request expires and the message is discarded.
+- Extract amount, currency, category, description, author and date (default: now). The description never repeats the amount, currency or date; one with nothing else left is the category's Portuguese name. If the message has no currency, nothing is saved: the bot asks for the currency by replying to the message (e.g., "Which currency of uber (20)? Reais, euros, dollars…", naming each item without one). The answer only counts as a reply to the bot's question, sent within 10 minutes; then the expense is recorded. The answer may name any currency (e.g., "pesos argentinos", "ARS"); one the bot cannot read is answered with a request for the name or code, and the question stays open. After 10 minutes the request expires and the message is discarded; a late reply to the question is told the question expired.
+- A zero or negative amount saves nothing and gets a reply that the amount must be above zero; for a negative one the reply points to refunding by replying to the expense's confirmation.
+- A date that does not exist on the calendar ("31/02", "31 de fevereiro") saves nothing and gets a reply naming it and asking to send the expense again with the right date.
 - A message with several expenses (e.g., "lunch 50 reais and uber 20 reais") creates one expense per item, confirmed together in a single reply.
 - The author is the sender, unless the message says the other user paid (e.g., "Duda paid for dinner, 60 reais"): then that item is recorded under them and its confirmation line ends with "· pago por <name>". The LLM gets the users' stored names and maps nicknames to them; a name that matches no user (ignoring case and accents, on the full stored name or its first word) leaves the sender as author. Questions about the message (currency, dates) are still asked to and answered by the sender.
 - Convert to Brazilian reais (BRL), the base currency, keeping the original amount, the original currency and the rate used.
@@ -64,6 +66,8 @@ Each message is classified into a typed action (intent): ADD_EXPENSE, EDIT_EXPEN
  
 - If the user replies to the bot's confirmation (e.g., "actually it was 20"), edit exactly that record.
 - If the user edits the original message in Telegram (edited_message event), the linked expense is updated with the new data.
+- If the edited original message no longer reads as an expense, the bot asks to delete its live expenses (FR4 confirmation); if it reads as a different number of expenses, nothing changes and the bot explains the counts and suggests deleting or replying to a confirmation.
+- Editing the message a currency or dates question was asked about, while the question is open, answers it: the edited text is handled as a new message.
 - An edit can also change who paid ("a Duda que pagou", "eu paguei"): the expense moves to that user, named the same way as in FR2. An edited original message that no longer names another payer moves it back to the sender.
 - If it's neither a reply nor an edit, the LLM receives the author's expenses from the last 31 days, newest first, up to 100 (with IDs) and picks which one to change.
 - When there's ambiguity, the bot confirms which record it will change before applying it.
@@ -75,27 +79,30 @@ Each message is classified into a typed action (intent): ADD_EXPENSE, EDIT_EXPEN
  
 - Same identification logic as FR3.
 - Soft delete, preserving history.
-- Confirmation required before deleting. A reply to the question, or a plain "sim"/"não" while the author's question is still open, answers it.
+- Confirmation required before deleting. A reply to the question answers it. A plain "sim"/"não" answers only when the author's latest open question is that delete question and it was asked within the last 2 minutes. Asking a new delete question replaces the author's older ones. A plain number answers a "which expense" question the same way, and a number out of range is asked again; a delete question also accepts several numbers ("1 e 2") and asks one confirmation for all of them. The reply names what was deleted.
  
 ### FR5 — Monthly budgets with effective dates
  
 - The user sets a budget and its starting month (e.g., "from January on, our budget is 15 thousand").
+- A zero budget is refused and nothing is saved.
 - The budget applies to every following month until a new budget is set.
 - A month's budget is the most recent record whose effective date starts on or before that month.
-- Changing the budget doesn't rewrite past months.
+- Changing the budget doesn't rewrite past months: a budget starting before the current month is refused.
+- When a later budget already exists, the confirmation says until when the new one applies and that the later one takes over.
  
 ### FR6 — Daily limit
  
 - Dynamic calculation: (month's budget − all expenses allocated to the month by usage date, including future nights already paid) ÷ remaining days, including today.
 - This way, a more expensive day is spread across the rest of the month. When the day's limit is exceeded, the excess reduces the following days: confirmations then show the month's remaining balance and the new daily limit for the rest of the month instead of the day's balance. The exceeded warning appears only when the confirmed expense counts on today, so an expense for another day does not repeat it. The bot also warns once when the month's spending reaches 80% of the monthly budget.
-- Shown in every confirmation and on request ("how much is left today?").
+- Shown in every confirmation and on request ("how much is left today?"). The on-request answer also states the month's budget and what is already committed, and, while today is overspent, the new daily limit for the rest of the month (nothing extra on the month's last day).
  
 ### FR7 — Queries and summaries
  
 - Day and month balance on demand. The daily balance exists only for today: a question about another day gets a note saying so, then the usual answer. A question about another month (e.g., "how much can we spend in January?") gets that month's budget, what is already committed to it and what is left, with no daily figure.
+- Summaries are per month only: a question naming a day (e.g., "how much did we spend today?") gets a note saying so, then the summary of that day's month.
 - Summaries on demand only (e.g., "month summary"), with totals per person and per category, for the current month or the month the question names (e.g., "January summary"). No summary is sent automatically.
 - A question about one category and/or one person (e.g., "how much did we spend on food?", "how much did Duda spend?") gets only that total for the current month or the month the question names. The person is matched to a registered user's name, nicknames included.
-- "Latest expenses" lists the group's 10 most recently logged expenses, newest first, each with its day, description and amount.
+- "Latest expenses" lists the group's 10 most recently logged expenses, newest first, each with its day (first to last day for a stay), description and amount, plus `pago por <name>` when someone other than the asker paid.
 - A month named without a year is its occurrence closest to today.
  
 ### FR8 — Categories
@@ -105,7 +112,7 @@ Fixed list, shown to users in Portuguese: alimentação, transporte, hospedagem,
 ### FR9 — Time zone
  
 - A single time zone for both users defines when the day starts and ends.
-- Changed by messaging the bot (e.g., "we're in Lisbon now"), via the SET_TIMEZONE action.
+- Changed by messaging the bot (e.g., "we're in Lisbon now"), via the SET_TIMEZONE action. Asking which time zone is set (GET_TIMEZONE) answers with the current zone and its local time.
 - Expenses store timestamps in UTC; each expense's day is computed in the time zone in effect when it happened.
  
 ### FR10 — Exchange rates
@@ -121,9 +128,10 @@ Expenses count in the period they are used, not on the purchase date. E.g., flig
  
 - Each expense stores the purchase date and the usage period (usage_start, usage_end). With no future date in the message, the usage period is the purchase day.
 - Stays are spread per night. E.g., an Airbnb from 4/20 to 5/20 counts 10 nights in April and 20 in May, spread over the days of the stay.
+- A nightly price ("300 euros por noite de 20 a 25 de dezembro") is multiplied by the nights of the stay (check-out day excluded); without dates, the bot asks for them.
 - Flights count in full on the day of the outbound flight.
 - The LLM extracts the period from the message (e.g., "Airbnb Lisbon 4200 reais from 4/20 to 5/20"). If the period is vague (e.g., "Airbnb April"), the bot asks for the dates, as it does with the currency. The answer may use numbers ("1/02 a 28/02") or month names ("de 1 a 28 de fevereiro"); a reply to the question that is neither dates nor another request gets a "dates not understood" reply with an example, and the question stays open.
-- The confirmation of a future expense shows the usage month and how much is already committed in it (e.g., "Logged for April. April already has BRL 7,300 committed out of BRL 15,000"). A past-dated expense (usage day before today in the group timezone) also says which day it counts for (e.g., "Lançado para 09/12", with the year when it is not the current one).
+- The confirmation of a future expense shows the usage month and how much is already committed in it (e.g., "Logged for April. April already has BRL 7,300 committed out of BRL 15,000"). A line whose usage is not exactly today (group timezone) and starts in the current month or earlier shows its day after the description (e.g., "Registrado: R$ 80,00 · alimentação · jantar · 11/12"), with the year when it is not the current one; a stay shows its period ("20/12 a 25/12"). Future months keep the committed line instead.
 - The 80% alert also applies to future months and fires at the time of the advance purchase.
 - The purchase date is kept for a future cash-flow report (how much left the account each month).
  

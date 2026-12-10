@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildConfirmation, HELP, type ReplyRow } from './replies.ts'
+import { buildConfirmation, currencyQuestion, HELP, type ReplyRow } from './replies.ts'
 
 const eurLunch: ReplyRow = {
   originalAmount: '25.00',
@@ -45,5 +45,28 @@ describe('buildConfirmation', () => {
     expect(
       buildConfirmation([{ ...eurLunch, originalAmount: '1234.5', baseAmount: '7890123.40' }]),
     ).toBe('Registrado: 1.234,50 EUR · alimentação · lunch · R$ 7.890.123,40')
+  })
+})
+
+describe('currencyQuestion', () => {
+  it('names the single item without a currency', () => {
+    expect(currencyQuestion([{ description: 'uber', amount: 20 }])).toBe(
+      'Qual moeda de uber (20)? Reais, euros, dólares…',
+    )
+  })
+
+  it('lists several items with compact amounts', () => {
+    expect(
+      currencyQuestion([
+        { description: 'uber', amount: 20 },
+        { description: 'táxi', amount: 3.5 },
+      ]),
+    ).toBe('Qual moeda de uber (20) e táxi (3,5)? Reais, euros, dólares…')
+  })
+
+  it('groups thousands', () => {
+    expect(currencyQuestion([{ description: 'hotel', amount: 5000 }])).toBe(
+      'Qual moeda de hotel (5.000)? Reais, euros, dólares…',
+    )
   })
 })

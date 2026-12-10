@@ -87,17 +87,3 @@ export async function budgetNotes(deps: AlertDeps, rows: Allocatable[], now: Dat
   }
   return [...future, ...alerts]
 }
-
-/** One line per distinct day before today (in the group's timezone) that the rows count for. */
-export async function pastDayNotes(
-  deps: Pick<AlertDeps, 'getTimezone'>,
-  rows: Pick<Allocatable, 'usageStart'>[],
-  now: Date,
-) {
-  const today = localDay(now, await deps.getTimezone())
-  const days = [...new Set(rows.map((row) => row.usageStart))].filter((day) => day < today).sort()
-  return days.map((day) => {
-    const dayMonth = `${day.slice(8, 10)}/${day.slice(5, 7)}`
-    return `Lançado para ${day.slice(0, 4) === today.slice(0, 4) ? dayMonth : `${dayMonth}/${day.slice(0, 4)}`}`
-  })
-}

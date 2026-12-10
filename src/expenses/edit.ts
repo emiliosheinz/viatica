@@ -4,7 +4,13 @@ import { rateDay } from '../fx/convert.ts'
 import { applyBrlCorrection } from '../fx/effective-rate.ts'
 import { type Classification, SENDER_PAID } from '../llm/classify.ts'
 import { localDay, monthOf } from '../time/timezone.ts'
-import { type ExpenseItem, findPayer, statedUsage } from './add-expenses.ts'
+import {
+  cleanDescription,
+  type ExpenseItem,
+  findPayer,
+  statedUsage,
+  totalAmount,
+} from './add-expenses.ts'
 
 export type EditChanges = NonNullable<Classification['changes']>
 
@@ -154,10 +160,10 @@ export function changesFromItem(
   timezone: string,
 ): EditChanges {
   return {
-    amount: item.amount,
+    amount: totalAmount(item),
     currency: item.currency,
     category: item.category,
-    description: item.description,
+    description: cleanDescription(item.description, item.category),
     // An item naming no payer was paid by its sender, as when it was added.
     paidBy: item.paidBy ?? SENDER_PAID,
     // The stored purchase moment stays unless the item names another day.

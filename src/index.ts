@@ -3,10 +3,10 @@ import { createGoogleGenerativeAI } from '@ai-sdk/google'
 import { serve } from '@hono/node-server'
 import { createApp } from './app.ts'
 import { createHandleMessage } from './bot/handle-message.ts'
-import { budgetNotes, pastDayNotes } from './budget/alerts.ts'
+import { budgetNotes } from './budget/alerts.ts'
 import { confirmationBalance, getBalance, getMonthBalance } from './budget/daily-limit.ts'
 import { claimBudgetAlert } from './db/budget-alerts.ts'
-import { getBudgetForMonth, setBudget } from './db/budgets.ts'
+import { findNextBudget, getBudgetForMonth, setBudget } from './db/budgets.ts'
 import { createDb } from './db/client.ts'
 import { findRate, saveRates } from './db/exchange-rates.ts'
 import {
@@ -24,8 +24,11 @@ import {
 import {
   createPendingRequest,
   deletePendingRequest,
+  expirePendingRequestsOfType,
+  findAnyPendingRequest,
   findLatestPendingRequest,
   findPendingRequest,
+  findPendingRequestsForMessage,
 } from './db/pending-requests.ts'
 import { getTimezone, setTimezone } from './db/settings.ts'
 import { claimUpdate, releaseUpdate } from './db/updates.ts'
@@ -63,6 +66,7 @@ const handleMessage = createHandleMessage({
   getTimezone: () => getTimezone(db),
   setTimezone: (timezone, userId) => setTimezone(db, timezone, userId),
   setBudget: (input) => setBudget(db, input),
+  findNextBudget: (monthStart) => findNextBudget(db, monthStart),
   getMonthSummary: (now, month, filter) =>
     getMonthSummary(
       {
@@ -76,8 +80,11 @@ const handleMessage = createHandleMessage({
   findGroupLatestExpenses: () => findLatestExpenses(db, undefined, LATEST_EXPENSES_SHOWN),
   createPendingRequest: (row) => createPendingRequest(db, row),
   findPendingRequest: (query) => findPendingRequest(db, query),
+  findAnyPendingRequest: (query) => findAnyPendingRequest(db, query),
   findLatestPendingRequest: (query) => findLatestPendingRequest(db, query),
+  findPendingRequestsForMessage: (query) => findPendingRequestsForMessage(db, query),
   deletePendingRequest: (id) => deletePendingRequest(db, id),
+  expirePendingRequestsOfType: (query) => expirePendingRequestsOfType(db, query),
   sendMessage: telegram.sendMessage,
   convert: (amount, currency, day) =>
     convertToBrl(
@@ -108,14 +115,12 @@ const handleMessage = createHandleMessage({
   balanceLines: (rows) => confirmationBalance(balanceDeps, rows, new Date()),
   getBalance: () => getBalance(balanceDeps, new Date()),
   getMonthBalance: (month) => getMonthBalance(balanceDeps, month),
-  budgetNotes: async (rows) => [
-    ...(await pastDayNotes(balanceDeps, rows, new Date())),
-    ...(await budgetNotes(
+  budgetNotes: (rows) =>
+    budgetNotes(
       { ...balanceDeps, claimBudgetAlert: (monthStart) => claimBudgetAlert(db, monthStart) },
       rows,
       new Date(),
-    )),
-  ],
+    ),
 })
 const app = createApp({
   pingDb: database.ping,

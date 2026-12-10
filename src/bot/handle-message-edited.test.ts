@@ -138,7 +138,7 @@ describe('editing the original message', () => {
     ])
     expect(sendMessage).toHaveBeenCalledWith({
       chatId: -100123,
-      text: 'Atualizado: R$ 25,00 · alimentação · almoço\nRestam hoje: R$ 312,50\nRestam no mês: R$ 9.000,00',
+      text: 'Atualizado: R$ 25,00 · alimentação · almoço (antes: R$ 15,00)\nRestam hoje: R$ 312,50\nRestam no mês: R$ 9.000,00',
       replyToMessageId: 41,
     })
     expect(relinked).toEqual([{ ids: [7], botMessageId: 777 }])
@@ -223,7 +223,7 @@ describe('editing the original message', () => {
 
     expect(updates).toEqual([])
     expect(sendMessage.mock.calls[0]?.[0].text).toBe(
-      'Não consegui aplicar essa edição. Responda à confirmação do gasto com a correção ou envie uma nova mensagem.',
+      'Essa mensagem registrou 1 gasto e agora tem 2. Não sei qual mudou: para apagar um, escreva apaga o <gasto>; para corrigir, responda à confirmação dele.',
     )
   })
 
@@ -259,12 +259,26 @@ describe('editing the original message', () => {
     ])
   })
 
-  it('suggests a reply-edit when the text is no longer an expense', async () => {
-    const { post, sendMessage, updates } = setup({ classification: { intent: 'NONE', items: [] } })
+  it('asks to delete the expense when the text is no longer an expense', async () => {
+    const { post, sendMessage, updates } = setup({
+      linked: [expense({ purchasedAt: new Date(sentAt * 1000) })],
+      classification: { intent: 'NONE', items: [] },
+    })
 
     await post(editedMessage('deixa pra lá'))
 
     expect(updates).toEqual([])
+    expect(sendMessage.mock.calls[0]?.[0].text).toBe(
+      'A mensagem não tem mais um gasto. Apagar almoço (R$ 15,00)? Responda sim ou não.',
+    )
+  })
+
+  it('does not offer a delete when the edited reply answered a question about an earlier message', async () => {
+    // The row is dated by the original message, which came before this reply.
+    const { post, sendMessage } = setup({ classification: { intent: 'NONE', items: [] } })
+
+    await post(editedMessage('euros'))
+
     expect(sendMessage.mock.calls[0]?.[0].text).toMatch(/^Não consegui aplicar essa edição/)
   })
 

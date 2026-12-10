@@ -22,6 +22,14 @@ const latest = [
     originalAmount: '60.00',
     originalCurrency: 'BRL',
     usageStart: '2026-12-09',
+    userId: 1,
+  },
+  {
+    description: 'ramen',
+    originalAmount: '2400.00',
+    originalCurrency: 'JPY',
+    usageStart: '2026-12-10',
+    userId: 2,
   },
 ] as StoredExpense[]
 
@@ -137,6 +145,8 @@ describe('filtered questions', () => {
 
     await s.post('quais foram os últimos gastos?')
 
-    expect(s.replies()).toEqual(['Últimos gastos:\n09/12 · jantar · R$ 60,00'])
+    expect(s.replies()).toEqual([
+      'Últimos gastos:\n09/12 · jantar · R$ 60,00\n10/12 · ramen · 2.400,00 JPY · pago por Eduarda',
+    ])
   })
 })

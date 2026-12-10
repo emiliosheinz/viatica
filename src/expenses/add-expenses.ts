@@ -3,9 +3,10 @@ import type { NewExpense, StoredExpense } from '../db/expenses.ts'
 import type { Conversion } from '../fx/convert.ts'
 import { rateDay } from '../fx/convert.ts'
 import type { TelegramMessage } from '../telegram/update.ts'
-import { localDay } from '../time/timezone.ts'
-import type { Category } from './categories.ts'
-import { buildConfirmation } from './replies.ts'
+import { localDay, monthOf } from '../time/timezone.ts'
+import { CATEGORY_LABELS_PT, type Category } from './categories.ts'
+import { parseCurrency } from './parse-simple.ts'
+import { amountLabel, buildConfirmation } from './replies.ts'
 
 export type ExpenseItem = {
   amount: number
@@ -20,8 +21,40 @@ export type ExpenseItem = {
   usageEnd?: string | null
   /** The message hints at a period without giving its days ('Airbnb April'). */
   periodVague?: boolean | null
+  /** `amount` is a price per night ('300 euros por noite'); the stored amount is that price times the nights of the stay. */
+  perNight?: boolean | null
   /** The user who paid, by name, when the message says it was not the sender; see `findPayer`. */
   paidBy?: string | null
+}
+
+const CURRENCY_SYMBOL = /^(?:r\$|us\$s?|u\$s?|€|£)/i
+const AMOUNT_WORD = /^(?:r\$|us\$|u\$|€|£|\$)?\d+(?:[.,]\d+)*$/i
+
+/**
+ * The description without the amount and currency the LLM may have copied into it. Words are
+ * dropped when they are a currency symbol ('€', 'R$30') or a currency word known to `parseCurrency`
+ * next to an amount ('30 reais'), or an amount ('30', '25,90') next to one; 'Hotel Real' and amounts
+ * elsewhere ('2 cafés') stay. Spaces collapse, and
+ * when nothing is left the category's Portuguese label stands in: '🍕 30 reais' becomes '🍕',
+ * '30 reais' becomes the label.
+ */
+export function cleanDescription(description: string, category: Category) {
+  const words = description.split(/\s+/).filter(Boolean)
+  const bare = words.map((word) => word.replace(/[.,;:!?]+$/, ''))
+  const isCurrency = bare.map(
+    (word) => parseCurrency(word) !== undefined || /^(?:r\$|us\$|u\$|€|£)\d/i.test(word),
+  )
+  const isAmount = bare.map((word) => AMOUNT_WORD.test(word))
+  // A currency word goes only next to an amount ('30 reais'); 'Hotel Real' keeps its word. Symbols
+  // ('R$', '€') and amounts with a symbol ('R$30') go anywhere.
+  const kept = words.filter((word, i) => {
+    if (!isCurrency[i]) return !(isAmount[i] && (isCurrency[i - 1] || isCurrency[i + 1]))
+    return !(CURRENCY_SYMBOL.test(word) || isAmount[i - 1] || isAmount[i + 1])
+  })
+  const cleaned = kept.join(' ')
+  return cleaned && !kept.every((word) => AMOUNT_WORD.test(word))
+    ? cleaned
+    : CATEGORY_LABELS_PT[category]
 }
 
 type User = { id: number; name: string }
@@ -54,7 +87,20 @@ const usagePeriodSchema = z
 
 /** The item hints at a period it does not state validly: a vague one, or one `statedUsage` rejects. */
 export function hasUnclearPeriod(item: ExpenseItem) {
-  return Boolean(item.periodVague || (item.usageStart && statedUsage(item) === null))
+  return Boolean(
+    item.periodVague || ((item.usageStart || item.perNight) && statedUsage(item) === null),
+  )
+}
+
+/**
+ * The amount the item costs in total: a nightly price times the nights of its stated stay (check-out
+ * exclusive, a same-day period is one night); any other amount as is. Computed in cents.
+ */
+export function totalAmount(item: ExpenseItem) {
+  const usage = item.perNight ? statedUsage(item) : null
+  if (!usage) return item.amount
+  const nights = Math.max(1, daysBetween(usage.usageStart, usage.usageEnd))
+  return (Math.round(item.amount * 100) * nights) / 100
 }
 
 // ponytail: a stay crossing New Year rarely runs longer than this; longer ones fall back to the purchase day.
@@ -100,6 +146,24 @@ type ConfirmDeps = {
   balanceLines?: (rows: StoredExpense[]) => Promise<string[]>
   /** When given, the budget lines for the confirmed rows (future-month and 80% alerts) follow the balance lines. */
   budgetNotes?: (rows: StoredExpense[]) => Promise<string[]>
+  /** When given, a row not used exactly today (this month or earlier) shows its usage day or period. */
+  getTimezone?: () => Promise<string>
+  /** The server clock used with `getTimezone`; defaults to the real one. */
+  now?: () => Date
+}
+
+/** 'DD/MM', with '/YYYY' when the year is not today's. */
+function dayLabel(day: string, today: string) {
+  const label = `${day.slice(8, 10)}/${day.slice(5, 7)}`
+  return day.slice(0, 4) === today.slice(0, 4) ? label : `${label}/${day.slice(0, 4)}`
+}
+
+/** The usage day or 'start a end' of a row, or undefined when it is today or starts after this month. */
+function usagePeriod(row: Pick<StoredExpense, 'usageStart' | 'usageEnd'>, today: string) {
+  const { usageStart, usageEnd } = row
+  if (monthOf(usageStart) > monthOf(today)) return undefined
+  if (usageStart === usageEnd) return usageStart === today ? undefined : dayLabel(usageStart, today)
+  return `${dayLabel(usageStart, today)} a ${dayLabel(usageEnd, today)}`
 }
 
 type Deps = ConfirmDeps & {
@@ -108,22 +172,38 @@ type Deps = ConfirmDeps & {
   findExpensesByMessage: (telegramUserMessageId: number) => Promise<StoredExpense[]>
 }
 
+function previousAmount(row: StoredExpense, previous: StoredExpense[]) {
+  const old = previous.find((p) => p.id === row.id)
+  if (!old) return undefined
+  const same =
+    old.originalCurrency === row.originalCurrency &&
+    Number(old.originalAmount) === Number(row.originalAmount)
+  return same ? undefined : amountLabel(old)
+}
+
 /**
  * The confirmation of the rows, naming the payer of rows not recorded under `senderId`, then the
  * balance lines and budget notes when their deps are wired.
  */
 export async function confirmationText(
-  deps: Pick<ConfirmDeps, 'balanceLines' | 'budgetNotes' | 'listUsers'>,
+  deps: Pick<ConfirmDeps, 'balanceLines' | 'budgetNotes' | 'listUsers' | 'getTimezone' | 'now'>,
   rows: StoredExpense[],
   verb?: string,
   senderId?: number,
+  /** The rows as they were before an edit; one whose amount or currency changed shows the old amount. */
+  previous: StoredExpense[] = [],
 ) {
   const others = rows.some((row) => senderId !== undefined && row.userId !== senderId)
   const users = others && deps.listUsers ? await deps.listUsers() : []
+  const today = deps.getTimezone
+    ? localDay((deps.now ?? (() => new Date()))(), await deps.getTimezone())
+    : undefined
   const named = rows.map((row) => ({
     ...row,
+    period: today ? usagePeriod(row, today) : undefined,
     paidBy:
       row.userId === senderId ? undefined : users.find((user) => user.id === row.userId)?.name,
+    before: previousAmount(row, previous),
   }))
   const lines = [buildConfirmation(named, verb)]
   if (deps.balanceLines) lines.push(...(await deps.balanceLines(rows)))
@@ -177,20 +257,21 @@ export async function addExpenses(
   for (const [itemIndex, item] of items.entries()) {
     const currency = item.currency as string
     const purchasedAt = item.date ? new Date(`${item.date}T12:00:00Z`) : message.sentAt
-    const conversion = await deps.convert(item.amount, currency, rateDay(purchasedAt))
+    const amount = totalAmount(item)
+    const conversion = await deps.convert(amount, currency, rateDay(purchasedAt))
     // A stated date is already the group's local day; deriving it from the noon-UTC stamp would land
     // on the next day in zones at UTC+12 or later.
     const purchaseDay = item.date ?? localDay(purchasedAt, timezone)
     const usage = statedUsage(item) ?? { usageStart: purchaseDay, usageEnd: purchaseDay }
     rows.push({
       userId: (item.paidBy && findPayer(users, item.paidBy)?.id) || userId,
-      originalAmount: item.amount.toFixed(2),
+      originalAmount: amount.toFixed(2),
       originalCurrency: currency,
       baseAmount: conversion.status === 'converted' ? conversion.baseAmount.toFixed(2) : null,
       exchangeRate: conversion.status === 'converted' ? String(conversion.rate) : null,
       conversionStatus: conversion.status,
       category: item.category,
-      description: item.description,
+      description: cleanDescription(item.description, item.category),
       purchasedAt,
       ...usage,
       telegramUserMessageId: message.messageId,

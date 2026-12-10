@@ -208,8 +208,42 @@ describe('picking the expense an edit or delete targets', () => {
     expect(updates).toEqual([
       { id: 11, changes: expect.objectContaining({ originalAmount: '40.00' }) },
     ])
-    expect(sendMessage.mock.calls[0]?.[0].text).toMatch(/^Atualizado: R\$ 40,00/)
+    expect(sendMessage.mock.calls[0]?.[0].text).toMatch(
+      /^Atualizado: R\$ 40,00 · alimentação · almoço \(antes: R\$ 15,00\)/,
+    )
   })
+
+  it('asks about the picked expense when the text has no correction cue', async () => {
+    const { post, updates, created, sendMessage } = setup({
+      recent: [lunch],
+      classification: edit({ amount: 40 }, { expenseId: 11, candidateIds: [] }),
+    })
+
+    await post(message('o almoço custou 40'))
+
+    expect(updates).toEqual([])
+    expect(sendMessage.mock.calls[0]?.[0].text).toMatch(/^Qual gasto\?\n1\. almoço/)
+    expect(created).toEqual([
+      expect.objectContaining({
+        type: 'choose_expense',
+        payload: expect.objectContaining({ candidateIds: [11], action: 'edit' }),
+      }),
+    ])
+  })
+
+  it.each(['Corrija o almoço para 40', 'NA VERDADE o almoço é 40', 'o almoço estava errado, 40'])(
+    'edits directly when the text has a correction cue: %s',
+    async (text) => {
+      const { post, updates } = setup({
+        recent: [lunch],
+        classification: edit({ amount: 40 }, { expenseId: 11, candidateIds: [] }),
+      })
+
+      await post(message(text))
+
+      expect(updates).toHaveLength(1)
+    },
+  )
 
   it('lists the candidates when several fit, and applies the edit to the numbered one', async () => {
     const first = setup({
@@ -334,7 +368,7 @@ describe('picking the expense an edit or delete targets', () => {
       classification: edit({ refundAmount: 5 }, { expenseId: 11, candidateIds: [] }),
     })
 
-    await post(message('recebi 5 de volta do almoço'))
+    await post(message('na verdade recebi 5 de volta do almoço'))
 
     expect(updates).toEqual([
       { id: 11, changes: expect.objectContaining({ originalAmount: '10.00' }) },

@@ -322,6 +322,8 @@ describe('answering the dates question', () => {
       conversionStatus: 'converted',
       category: 'lodging',
       description: 'Airbnb',
+      usageStart: '2026-04-20',
+      usageEnd: '2026-04-30',
     } as StoredExpense
     const s = setup({ pending: question, existing: [stored], classification: original })
 
@@ -425,7 +427,7 @@ describe('a dates answer whose original lost its currency', () => {
     expect(s.insertExpenses).not.toHaveBeenCalled()
     expect(s.sendMessage).toHaveBeenCalledWith({
       chatId: -100123,
-      text: 'Qual moeda? Reais, euros, dólares…',
+      text: 'Qual moeda de Airbnb (3.000)? Reais, euros, dólares…',
       replyToMessageId: 50,
     })
     expect(s.createPendingRequest).toHaveBeenCalledWith({

@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { parseCurrency, parseCurrencyReply, parseSimple } from './parse-simple.ts'
+import {
+  impossibleDate,
+  parseCurrency,
+  parseCurrencyReply,
+  parseSimple,
+  statedDateRange,
+} from './parse-simple.ts'
 
 describe('parseSimple', () => {
   it.each([
@@ -91,4 +97,48 @@ describe('parseCurrencyReply', () => {
       expect(parseCurrencyReply(text)).toBeUndefined()
     },
   )
+})
+
+describe('statedDateRange', () => {
+  it.each(['28/12 a 22/12', 'de 28/12 ate 22/12', '28/12 - 22/12', '28/12 to 22/12'])(
+    'reads the range in %j',
+    (text) => {
+      expect(statedDateRange(text)).toEqual([
+        { day: 28, month: 12 },
+        { day: 22, month: 12 },
+      ])
+    },
+  )
+
+  it.each([
+    'ontem 09/12 jantar 50 reais e passagem para 20/12 1000 reais',
+    '28/12',
+    '1/1 a 2/1 e 3/1',
+  ])('finds none in %j', (text) => {
+    expect(statedDateRange(text)).toBeUndefined()
+  })
+})
+
+describe('impossibleDate', () => {
+  it.each([
+    ['gastei 30 reais em 31/02', '31/02'],
+    ['gastei 30 reais em 31 de fevereiro', '31/02'],
+    ['jantar 80 reais 31/04/2027', '31/04'],
+    ['jantar 80 reais 29/02/2027', '29/02'],
+  ])('finds the impossible date in %j', (text, expected) => {
+    expect(impossibleDate(text)).toBe(expected)
+  })
+
+  it.each([
+    'jantar 80 reais 29/02',
+    'jantar 80 reais 30/04',
+    'jantar 80 reais 29/02/2028',
+    'gastei 30 reais em 30 de abril',
+    'gastei 30 reais',
+    'dividi 50/50',
+    'mercado aberto 7/24h',
+    'gastei 10/15 reais',
+  ])('finds none in %j', (text) => {
+    expect(impossibleDate(text)).toBeUndefined()
+  })
 })
