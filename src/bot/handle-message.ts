@@ -1,6 +1,12 @@
 import { z } from 'zod'
 import { BUDGET_NOT_IN_REAIS, budgetSetReply, budgetStart } from '../budget/budgets.ts'
-import { type Balance, balanceLine, balanceReply } from '../budget/daily-limit.ts'
+import {
+  type Balance,
+  balanceLine,
+  balanceReply,
+  type MonthBalance,
+  monthBalanceReply,
+} from '../budget/daily-limit.ts'
 import type { ExpenseChanges, StoredExpense } from '../db/expenses.ts'
 import type { NewPendingRequest, PendingRequest } from '../db/pending-requests.ts'
 import {
@@ -29,6 +35,7 @@ import {
   AMOUNT_MISSING,
   CURRENCY_QUESTION,
   chooseExpenseQuestion,
+  DATES_NOT_UNDERSTOOD,
   DATES_QUESTION,
   DELETE_ANSWER_UNCLEAR,
   deleteQuestion,
@@ -45,7 +52,7 @@ import {
 import { type MonthSummary, summaryReply } from '../expenses/summary.ts'
 import { type Classification, editChangesSchema, type RecentExpense } from '../llm/classify.ts'
 import type { TelegramMessage } from '../telegram/update.ts'
-import { localDay, resolveTimezone } from '../time/timezone.ts'
+import { localDay, monthOf, resolveTimezone } from '../time/timezone.ts'
 
 type AddExpensesDeps = Parameters<typeof addExpenses>[0]
 
@@ -59,8 +66,8 @@ type Deps = AddExpensesDeps & {
   }) => Promise<Classification>
   getTimezone: () => Promise<string>
   setTimezone: (timezone: string, userId: number) => Promise<string>
-  /** Optional: a summary request is ignored while it is not wired. */
-  getMonthSummary?: (now: Date) => Promise<MonthSummary>
+  /** The summary of `month` ('YYYY-MM'), by default the month at `now`. Unwired, summary requests are ignored. */
+  getMonthSummary?: (now: Date, month?: string) => Promise<MonthSummary>
   setBudget: (input: {
     amount: string
     effectiveFrom: string
@@ -71,11 +78,17 @@ type Deps = AddExpensesDeps & {
   findPendingRequest: (
     query: Pick<PendingRequest, 'telegramBotMessageId' | 'userId' | 'type'> & { at: Date },
   ) => Promise<PendingRequest | undefined>
+  /** Unwired, a plain 'sim' or 'não' does not answer a delete question; only a reply to it does. */
+  findLatestPendingRequest?: (
+    query: Pick<PendingRequest, 'userId' | 'type'> & { at: Date },
+  ) => Promise<PendingRequest | undefined>
   deletePendingRequest: (
     query: Pick<PendingRequest, 'telegramBotMessageId' | 'userId'>,
   ) => Promise<void>
   /** Today's and the month's balance; null when the month has no budget. Unwired, GET_BALANCE is ignored. */
   getBalance?: () => Promise<Balance | null>
+  /** A whole month's balance; null when it has no budget. Unwired, another month's balance is declined. */
+  getMonthBalance?: (month: string) => Promise<MonthBalance | null>
   /** Live expenses a bot message confirmed. Unwired (or without updateExpense), replies never edit. */
   findExpensesByBotMessage?: (telegramBotMessageId: number) => Promise<StoredExpense[]>
   updateExpense?: (id: number, changes: ExpenseChanges) => Promise<StoredExpense | undefined>
@@ -188,15 +201,21 @@ export function createHandleMessage({
     if (classification.intent === 'GET_BALANCE' && deps.getBalance) {
       await deps.sendMessage({
         chatId: message.chatId,
-        text: balanceReply(await deps.getBalance()),
+        text: await balanceAnswer(deps, deps.getBalance, classification.period, timezone),
         replyToMessageId: message.messageId,
       })
       return
     }
     if (classification.intent === 'GET_SUMMARY' && deps.getMonthSummary) {
+      const named = classification.period?.month
+      const other =
+        named && named !== monthOf(localDay(message.sentAt, timezone)) ? named : undefined
+      const summary = other
+        ? await deps.getMonthSummary(message.sentAt, other)
+        : await deps.getMonthSummary(message.sentAt)
       await deps.sendMessage({
         chatId: message.chatId,
-        text: summaryReply(await deps.getMonthSummary(message.sentAt)),
+        text: summaryReply(summary, other !== undefined),
         replyToMessageId: message.messageId,
       })
       return
@@ -209,7 +228,10 @@ export function createHandleMessage({
       await setBudget(deps, { userId: user.id, message, timezone, budget: classification.budget })
       return
     }
-    if (classification.intent !== 'ADD_EXPENSE' || classification.items.length === 0) return
+    if (classification.intent !== 'ADD_EXPENSE' || classification.items.length === 0) {
+      await rejectDatesAnswer(deps, { userId: user.id, message })
+      return
+    }
     const items = withAmounts(classification.items)
     if (!items) {
       await deps.sendMessage({
@@ -292,6 +314,32 @@ async function setBudget(
   })
   // A redelivery confirms what the first delivery stored, even if the model now reads it differently.
   await reply(budgetSetReply(stored.monthlyAmount, stored.effectiveFrom))
+}
+
+const DAILY_BALANCE_TODAY_ONLY = 'O saldo diário é só para hoje.'
+const OTHER_MONTH_UNAVAILABLE = 'Só tenho o saldo de hoje e deste mês.'
+
+/**
+ * The answer to a balance question: a named month other than the current one gets that month's
+ * balance, and a named day other than today is told the daily figure is only for today.
+ */
+async function balanceAnswer(
+  deps: ClockedDeps,
+  getBalance: () => Promise<Balance | null>,
+  period: Classification['period'],
+  timezone: string,
+) {
+  const today = localDay(deps.now(), timezone)
+  const day = period?.day
+  const month = day ? monthOf(day) : period?.month
+  const notes = day && day !== today ? [DAILY_BALANCE_TODAY_ONLY] : []
+  if (month && month !== monthOf(today)) {
+    if (deps.getMonthBalance) {
+      return [...notes, monthBalanceReply(month, await deps.getMonthBalance(month))].join('\n')
+    }
+    notes.push(OTHER_MONTH_UNAVAILABLE)
+  }
+  return [...notes, balanceReply(await getBalance())].join('\n')
 }
 
 /** The items when every one states an amount; undefined when any lacks one, so nothing is saved. */
@@ -510,24 +558,35 @@ async function askDelete(
 
 /**
  * Answers the author's in-time reply to a delete question: 'sim' soft-deletes the expenses and replies
- * with the balance, 'não' keeps them, anything else asks again. Returns false when the message is
- * not such a reply, so it is handled as a new message.
+ * with the balance, 'não' keeps them, anything else asks again. A plain message that reads as 'sim' or
+ * 'não' answers the author's latest open delete question the same way. Returns false when the message
+ * is not such an answer, so it is handled as a new message.
  */
 async function answerDeleteQuestion(
   deps: ClockedDeps,
   input: { userId: number; message: TelegramMessage },
 ) {
   const { userId, message } = input
-  if (message.replyToMessageId === undefined || !deps.softDeleteExpenses) return false
-  const question = { telegramBotMessageId: message.replyToMessageId, userId }
-  const request = await deps.findPendingRequest({
-    ...question,
-    type: 'confirm_delete',
-    at: message.sentAt,
-  })
-  if (!request) return false
-
+  if (!deps.softDeleteExpenses) return false
   const answer = parseYesNo(message.text)
+  const request =
+    message.replyToMessageId !== undefined
+      ? await deps.findPendingRequest({
+          telegramBotMessageId: message.replyToMessageId,
+          userId,
+          type: 'confirm_delete',
+          at: message.sentAt,
+        })
+      : answer !== undefined
+        ? await deps.findLatestPendingRequest?.({
+            userId,
+            type: 'confirm_delete',
+            at: message.sentAt,
+          })
+        : undefined
+  if (!request) return false
+  const question = { telegramBotMessageId: request.telegramBotMessageId, userId }
+
   if (answer === undefined) {
     await ask(deps, {
       userId,
@@ -724,6 +783,24 @@ async function answerDatesQuestion(
         })
       }
     },
+  })
+}
+
+/** Tells the author of an open dates question that their reply was not read as dates; the question stays open for another reply. */
+async function rejectDatesAnswer(deps: Deps, input: { userId: number; message: TelegramMessage }) {
+  const { userId, message } = input
+  if (message.replyToMessageId === undefined) return
+  const request = await deps.findPendingRequest({
+    telegramBotMessageId: message.replyToMessageId,
+    userId,
+    type: 'dates',
+    at: message.sentAt,
+  })
+  if (!request) return
+  await deps.sendMessage({
+    chatId: message.chatId,
+    text: DATES_NOT_UNDERSTOOD,
+    replyToMessageId: message.messageId,
   })
 }
 

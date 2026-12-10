@@ -3,8 +3,8 @@ import { createGoogleGenerativeAI } from '@ai-sdk/google'
 import { serve } from '@hono/node-server'
 import { createApp } from './app.ts'
 import { createHandleMessage } from './bot/handle-message.ts'
-import { budgetNotes } from './budget/alerts.ts'
-import { getBalance, getDailyBalance } from './budget/daily-limit.ts'
+import { budgetNotes, pastDayNotes } from './budget/alerts.ts'
+import { getBalance, getDailyBalance, getMonthBalance } from './budget/daily-limit.ts'
 import { claimBudgetAlert } from './db/budget-alerts.ts'
 import { getBudgetForMonth, setBudget } from './db/budgets.ts'
 import { createDb } from './db/client.ts'
@@ -24,6 +24,7 @@ import {
 import {
   createPendingRequest,
   deletePendingRequest,
+  findLatestPendingRequest,
   findPendingRequest,
 } from './db/pending-requests.ts'
 import { getTimezone, setTimezone } from './db/settings.ts'
@@ -38,8 +39,9 @@ import { createTelegramClient } from './telegram/client.ts'
 
 const PRIMARY_MODEL = 'claude-haiku-5-5'
 const FALLBACK_MODEL = 'gemini-3.5-flash-lite'
-// ponytail: edits and deletes that are not replies pick from this many of the author's latest expenses; search the full history if older ones matter.
-const RECENT_EXPENSE_LIMIT = 10
+// ponytail: edits and deletes that are not replies pick from the author's expenses of the last 31 days, capped at this many (bounds the prompt); search the full history if older ones matter.
+const RECENT_EXPENSE_LIMIT = 100
+const RECENT_EXPENSE_WINDOW_MS = 31 * 24 * 60 * 60 * 1000
 
 const env = parseEnv(process.env)
 const database = createDb(env.DATABASE_URL)
@@ -60,16 +62,18 @@ const handleMessage = createHandleMessage({
   getTimezone: () => getTimezone(db),
   setTimezone: (timezone, userId) => setTimezone(db, timezone, userId),
   setBudget: (input) => setBudget(db, input),
-  getMonthSummary: (now) =>
+  getMonthSummary: (now, month) =>
     getMonthSummary(
       {
         getTimezone: () => getTimezone(db),
         findMonthExpensesWithAuthor: (start, end) => findMonthExpensesWithAuthor(db, start, end),
       },
       now,
+      month,
     ),
   createPendingRequest: (row) => createPendingRequest(db, row),
   findPendingRequest: (query) => findPendingRequest(db, query),
+  findLatestPendingRequest: (query) => findLatestPendingRequest(db, query),
   deletePendingRequest: (id) => deletePendingRequest(db, id),
   sendMessage: telegram.sendMessage,
   convert: (amount, currency, day) =>
@@ -89,16 +93,25 @@ const handleMessage = createHandleMessage({
   findExpensesByBotMessage: (botMessageId) => findExpensesByBotMessage(db, botMessageId),
   updateExpense: (id, changes) => updateExpense(db, id, changes),
   softDeleteExpenses: (ids) => softDeleteExpenses(db, ids),
-  findLatestExpenses: (userId) => findLatestExpenses(db, userId, RECENT_EXPENSE_LIMIT),
+  findLatestExpenses: (userId) =>
+    findLatestExpenses(
+      db,
+      userId,
+      RECENT_EXPENSE_LIMIT,
+      new Date(Date.now() - RECENT_EXPENSE_WINDOW_MS),
+    ),
   findLiveExpensesByIds: (ids) => findLiveExpensesByIds(db, ids),
   getDailyBalance: () => getDailyBalance(balanceDeps, new Date()),
   getBalance: () => getBalance(balanceDeps, new Date()),
-  budgetNotes: (rows) =>
-    budgetNotes(
+  getMonthBalance: (month) => getMonthBalance(balanceDeps, month),
+  budgetNotes: async (rows) => [
+    ...(await pastDayNotes(balanceDeps, rows, new Date())),
+    ...(await budgetNotes(
       { ...balanceDeps, claimBudgetAlert: (monthStart) => claimBudgetAlert(db, monthStart) },
       rows,
       new Date(),
-    ),
+    )),
+  ],
 })
 const app = createApp({
   pingDb: database.ping,
