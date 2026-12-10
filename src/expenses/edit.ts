@@ -66,13 +66,28 @@ export function editedFields(
     (amountInReais ? null : changes.amount) ??
     (currency === 'BRL' ? changes.correctedBrlAmount : null)
   return {
-    originalAmount: amount != null ? amount.toFixed(2) : expense.originalAmount,
+    originalAmount: newAmount(expense, amount, changes.refundAmount) ?? expense.originalAmount,
     originalCurrency: currency,
     category: changes.category ?? expense.category,
     description: changes.description ?? expense.description,
     purchasedAt,
     ...usage,
   }
+}
+
+/**
+ * The stated new total, else the amount left after a partial refund ('YYYY.YY'). A refund that leaves
+ * nothing is not a partial one, so it changes no amount.
+ */
+function newAmount(
+  expense: StoredExpense,
+  amount: number | null | undefined,
+  refundAmount: number | null | undefined,
+) {
+  if (amount != null) return amount.toFixed(2)
+  if (refundAmount == null) return undefined
+  const cents = Math.round(Number(expense.originalAmount) * 100) - Math.round(refundAmount * 100)
+  return cents > 0 ? (cents / 100).toFixed(2) : undefined
 }
 
 /**

@@ -274,7 +274,7 @@ describe('editing an expense by replying to its confirmation', () => {
     expect(classify).toHaveBeenCalledWith(expect.objectContaining({ linkedExpense: undefined }))
     expect(updates).toEqual([])
     expect(sendMessage.mock.calls[0]?.[0].text).toBe(
-      'Essa confirmação tem mais de um gasto. Qual deles?',
+      'Qual gasto?\n1. almoço (R$ 15,00) em 09/12\n2. uber (R$ 15,00) em 09/12\nResponda com o número.',
     )
   })
 

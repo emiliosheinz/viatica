@@ -55,15 +55,30 @@ export function buildConfirmation(rows: ReplyRow[], verb = 'Registrado'): string
 
 export const EXPENSE_MONTH_CLOSED = 'Esse gasto é de um mês já fechado e não pode ser alterado.'
 
+/** A numbered list of the expenses to pick from, each with its amount and first usage day. */
+export function chooseExpenseQuestion(
+  rows: (Pick<ReplyRow, 'originalAmount' | 'originalCurrency' | 'description'> & {
+    usageStart: string
+  })[],
+) {
+  const lines = rows.map((row, i) => {
+    const day = `${row.usageStart.slice(8, 10)}/${row.usageStart.slice(5, 7)}`
+    return `${i + 1}. ${row.description} (${amountLabel(row)}) em ${day}`
+  })
+  return ['Qual gasto?', ...lines, 'Responda com o número.'].join('\n')
+}
+
+function amountLabel(row: Pick<ReplyRow, 'originalAmount' | 'originalCurrency'>) {
+  return row.originalCurrency === 'BRL'
+    ? `R$ ${formatAmount(row.originalAmount)}`
+    : `${formatAmount(row.originalAmount)} ${row.originalCurrency}`
+}
+
 /** 'Apagar almoço (R$ 15,00)? Responda sim ou não.' with the BRL amount, or the original one for foreign expenses. */
 export function deleteQuestion(
   row: Pick<ReplyRow, 'originalAmount' | 'originalCurrency' | 'description'>,
 ) {
-  const amount =
-    row.originalCurrency === 'BRL'
-      ? `R$ ${formatAmount(row.originalAmount)}`
-      : `${formatAmount(row.originalAmount)} ${row.originalCurrency}`
-  return `Apagar ${row.description} (${amount})? Responda sim ou não.`
+  return `Apagar ${row.description} (${amountLabel(row)})? Responda sim ou não.`
 }
 
 export const DELETE_ANSWER_UNCLEAR = 'Responda sim ou não.'
@@ -72,7 +87,7 @@ export const EXPENSE_DELETED = 'Gasto apagado.'
 
 export const EXPENSE_KEPT = 'Ok, o gasto foi mantido.'
 
+export const EXPENSE_NOT_FOUND = 'Não encontrei esse gasto entre os seus últimos.'
+
 export const EDIT_NOT_APPLIED =
   'Não consegui aplicar essa edição. Responda à confirmação do gasto com a correção ou envie uma nova mensagem.'
-
-export const WHICH_EXPENSE = 'Essa confirmação tem mais de um gasto. Qual deles?'

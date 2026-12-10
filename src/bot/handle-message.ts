@@ -26,6 +26,7 @@ import {
 } from '../expenses/parse-simple.ts'
 import {
   CURRENCY_QUESTION,
+  chooseExpenseQuestion,
   DATES_QUESTION,
   DELETE_ANSWER_UNCLEAR,
   deleteQuestion,
@@ -33,13 +34,13 @@ import {
   EXPENSE_DELETED,
   EXPENSE_KEPT,
   EXPENSE_MONTH_CLOSED,
+  EXPENSE_NOT_FOUND,
   HELP,
   TIMEZONE_NOT_RECOGNIZED,
   timezoneSetReply,
-  WHICH_EXPENSE,
 } from '../expenses/replies.ts'
 import { type MonthSummary, summaryReply } from '../expenses/summary.ts'
-import type { Classification } from '../llm/classify.ts'
+import { type Classification, editChangesSchema, type RecentExpense } from '../llm/classify.ts'
 import type { TelegramMessage } from '../telegram/update.ts'
 import { localDay, resolveTimezone } from '../time/timezone.ts'
 
@@ -51,6 +52,7 @@ type Deps = AddExpensesDeps & {
     now: Date
     timezone: string
     linkedExpense?: { amount: string; currency: string; category: string; description: string }
+    recentExpenses?: RecentExpense[]
   }) => Promise<Classification>
   getTimezone: () => Promise<string>
   setTimezone: (timezone: string, userId: number) => Promise<string>
@@ -76,6 +78,9 @@ type Deps = AddExpensesDeps & {
   updateExpense?: (id: number, changes: ExpenseChanges) => Promise<StoredExpense | undefined>
   /** Unwired, delete requests are ignored. */
   softDeleteExpenses?: (ids: number[]) => Promise<void>
+  /** The author's latest live expenses, newest first. Unwired, edits and deletes need a reply to a confirmation. */
+  findLatestExpenses?: (userId: number) => Promise<StoredExpense[]>
+  findLiveExpensesByIds?: (ids: number[]) => Promise<StoredExpense[]>
 }
 
 type ClockedDeps = Deps & { now: () => Date }
@@ -122,6 +127,7 @@ export function createHandleMessage({
     if (await answerCurrencyQuestion(deps, { userId: user.id, message, timezone })) return
     if (await answerDatesQuestion(deps, { userId: user.id, message, timezone })) return
     if (await answerDeleteQuestion(deps, { userId: user.id, message })) return
+    if (await answerChooseQuestion(deps, { userId: user.id, message, timezone })) return
 
     const linked = await linkedExpenses(deps, message)
     if (linked.length === 0) {
@@ -133,8 +139,11 @@ export function createHandleMessage({
       }
     }
 
+    const recent =
+      linked.length === 0 && deps.findLatestExpenses ? await deps.findLatestExpenses(user.id) : []
     const [only] = linked
     const classification = await classifyOrLog(deps, {
+      recentExpenses: recent.map(recentExpense),
       text: message.text,
       timezone,
       linkedExpense:
@@ -149,14 +158,19 @@ export function createHandleMessage({
     })
     if (!classification) return
 
-    const { changes } = classification
-    const changesSomething = changes && Object.values(changes).some((value) => value != null)
-    if (classification.intent === 'EDIT_EXPENSE' && changesSomething && linked.length > 0) {
-      await editExpense(deps, { message, linked, changes, timezone })
+    const action = expenseAction(classification)
+    if (action && linked.length > 0) {
+      await actOnExpense(deps, { userId: user.id, message, timezone, action, candidates: linked })
       return
     }
-    if (classification.intent === 'DELETE_EXPENSE' && linked.length > 0) {
-      await askDelete(deps, { userId: user.id, message, linked, timezone })
+    if (action && deps.findLatestExpenses) {
+      await actOnExpense(deps, {
+        userId: user.id,
+        message,
+        timezone,
+        action,
+        ...targetCandidates(recent, classification.target),
+      })
       return
     }
 
@@ -277,31 +291,142 @@ async function linkedExpenses(deps: Deps, message: TelegramMessage) {
   return deps.findExpensesByBotMessage(message.replyToMessageId)
 }
 
+type ExpenseAction = { kind: 'edit'; changes: EditChanges } | { kind: 'delete' }
+
+/** The edit (with at least one changed field) or delete the classification asks for, if any. */
+function expenseAction(classification: Classification): ExpenseAction | undefined {
+  const { intent, changes } = classification
+  if (intent === 'DELETE_EXPENSE') return { kind: 'delete' }
+  if (intent !== 'EDIT_EXPENSE' || !changes) return undefined
+  return Object.values(changes).some((value) => value != null)
+    ? { kind: 'edit', changes }
+    : undefined
+}
+
+function recentExpense(row: StoredExpense): RecentExpense {
+  return {
+    id: row.id,
+    date: row.usageStart,
+    description: row.description,
+    amount: row.originalAmount,
+    currency: row.originalCurrency,
+  }
+}
+
 /**
- * Applies a reply's edit to the one expense its confirmation names and confirms it with the balance,
- * re-linking the expense to the new confirmation. Refuses expenses of closed months, before or after
- * the edit, and asks which one when the confirmation names several.
+ * The recent expenses an edit or delete may target: the one the model picked, applied directly, else
+ * the ones it named, always asked about. Ids outside the list are never trusted.
+ */
+function targetCandidates(recent: StoredExpense[], target: Classification['target']) {
+  const picked = recent.find((row) => row.id === target?.expenseId)
+  if (picked) return { candidates: [picked], choose: false }
+  return { candidates: recent.filter((row) => target?.candidateIds.includes(row.id)), choose: true }
+}
+
+/**
+ * Edits or asks to delete the one candidate; asks which one by number when there are several or
+ * `choose` is set, and says so when there are none.
+ */
+async function actOnExpense(
+  deps: ClockedDeps,
+  input: {
+    userId: number
+    message: TelegramMessage
+    timezone: string
+    action: ExpenseAction
+    candidates: StoredExpense[]
+    /** Ask even for a single candidate, because the model only guessed it. */
+    choose?: boolean
+  },
+) {
+  const { userId, message, timezone, action, candidates, choose = false } = input
+  const [expense] = candidates
+  if (!expense) {
+    await deps.sendMessage({
+      chatId: message.chatId,
+      text: EXPENSE_NOT_FOUND,
+      replyToMessageId: message.messageId,
+    })
+    return
+  }
+  if (candidates.length > 1 || choose) {
+    await ask(deps, {
+      userId,
+      message,
+      type: 'choose_expense',
+      text: chooseExpenseQuestion(candidates),
+      payload: {
+        candidateIds: candidates.map((row) => row.id),
+        action: action.kind,
+        changes: action.kind === 'edit' ? action.changes : null,
+      } satisfies z.infer<typeof choosePayloadSchema>,
+    })
+    return
+  }
+  if (action.kind === 'edit') {
+    await editExpense(deps, { message, expense, changes: action.changes, timezone })
+  } else {
+    await askDelete(deps, { userId, message, expense, timezone })
+  }
+}
+
+const choosePayloadSchema = z.object({
+  candidateIds: z.array(z.number().int()).min(1),
+  action: z.enum(['edit', 'delete']),
+  changes: editChangesSchema.nullable(),
+})
+
+/**
+ * Answers the author's in-time numeric reply to a 'which expense' question by applying the edit or
+ * asking to confirm the delete for that expense. Returns false when the message is not such a reply,
+ * so it is handled as a new message.
+ */
+async function answerChooseQuestion(
+  deps: ClockedDeps,
+  input: { userId: number; message: TelegramMessage; timezone: string },
+) {
+  const { userId, message, timezone } = input
+  const choice = /^\s*(\d{1,2})\s*$/.exec(message.text)?.[1]
+  if (message.replyToMessageId === undefined || !choice || !deps.findLiveExpensesByIds) return false
+  const question = { telegramBotMessageId: message.replyToMessageId, userId }
+  const request = await deps.findPendingRequest({
+    ...question,
+    type: 'choose_expense',
+    at: message.sentAt,
+  })
+  if (!request) return false
+  const payload = choosePayloadSchema.parse(request.payload)
+  const id = payload.candidateIds[Number(choice) - 1]
+  if (id === undefined) return false
+
+  const candidates = await deps.findLiveExpensesByIds([id])
+  const action: ExpenseAction =
+    payload.action === 'edit' && payload.changes
+      ? { kind: 'edit', changes: payload.changes }
+      : { kind: 'delete' }
+  await actOnExpense(deps, { userId, message, timezone, action, candidates })
+  await deps.deletePendingRequest(question)
+  return true
+}
+
+/**
+ * Applies an edit to the expense and confirms it with the balance, re-linking the expense to the new
+ * confirmation. Refuses expenses of closed months, before or after the edit.
  */
 async function editExpense(
   deps: ClockedDeps,
   input: {
     message: TelegramMessage
-    linked: StoredExpense[]
+    expense: StoredExpense
     changes: EditChanges
     timezone: string
   },
 ) {
-  const { message, linked, changes, timezone } = input
+  const { message, expense, changes, timezone } = input
   const reply = (text: string) =>
     deps.sendMessage({ chatId: message.chatId, text, replyToMessageId: message.messageId })
-  if (linked.length > 1) {
-    await reply(WHICH_EXPENSE)
-    return
-  }
-  const [expense] = linked
   const { updateExpense } = deps
-  if (!expense || !updateExpense)
-    throw new Error('editExpense needs one linked expense and updateExpense')
+  if (!updateExpense) throw new Error('editExpense needs updateExpense')
 
   let edited: StoredExpense | undefined = expense
   // A row written after the reply was sent was already edited by it (a redelivery after a failed
@@ -331,23 +456,17 @@ async function editExpense(
 const deletePayloadSchema = z.object({ expenseIds: z.array(z.number().int()).min(1) })
 
 /**
- * Asks to confirm deleting the one expense the replied confirmation names; nothing is deleted until
- * a 'sim' to the question. Refuses closed-month expenses and asks which one for several.
+ * Asks to confirm deleting the expense; nothing is deleted until a 'sim' to the question. Refuses
+ * closed-month expenses.
  */
 async function askDelete(
   deps: ClockedDeps,
-  input: { userId: number; message: TelegramMessage; linked: StoredExpense[]; timezone: string },
+  input: { userId: number; message: TelegramMessage; expense: StoredExpense; timezone: string },
 ) {
-  const { userId, message, linked, timezone } = input
+  const { userId, message, expense, timezone } = input
   const reply = (text: string) =>
     deps.sendMessage({ chatId: message.chatId, text, replyToMessageId: message.messageId })
   if (!deps.softDeleteExpenses) return
-  if (linked.length > 1) {
-    await reply(WHICH_EXPENSE)
-    return
-  }
-  const [expense] = linked
-  if (!expense) throw new Error('askDelete needs a linked expense')
   if (isClosedMonth(expense, deps.now(), timezone)) {
     await reply(EXPENSE_MONTH_CLOSED)
     return

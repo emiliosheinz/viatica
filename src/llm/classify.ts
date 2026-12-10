@@ -15,6 +15,23 @@ export const INTENTS = [
   'NONE',
 ] as const
 
+/** The fields an edit changes; the others are left out. */
+export const editChangesSchema = z.object({
+  amount: z.number().positive().max(999_999_999.99).multipleOf(0.01).nullish(),
+  currency: z
+    .string()
+    .regex(/^[A-Z]{3}$/)
+    .nullish(),
+  category: z.enum(CATEGORIES).nullish(),
+  description: z.string().trim().min(1).nullish(),
+  date: z.iso.date().nullish(),
+  usageStart: z.iso.date().nullish(),
+  usageEnd: z.iso.date().nullish(),
+  // The bot subtracts it from the target expense, which the model may not know yet.
+  refundAmount: z.number().positive().max(999_999_999.99).multipleOf(0.01).nullish(),
+  correctedBrlAmount: z.number().positive().max(999_999_999.99).multipleOf(0.01).nullish(),
+})
+
 const classificationSchema = z
   .object({
     intent: z.enum(INTENTS),
@@ -51,20 +68,10 @@ const classificationSchema = z
       })
       .nullish(),
     // Optional so replies for other intents may leave it out. Only the fields the message changes.
-    changes: z
-      .object({
-        amount: z.number().positive().max(999_999_999.99).multipleOf(0.01).nullish(),
-        currency: z
-          .string()
-          .regex(/^[A-Z]{3}$/)
-          .nullish(),
-        category: z.enum(CATEGORIES).nullish(),
-        description: z.string().trim().min(1).nullish(),
-        date: z.iso.date().nullish(),
-        usageStart: z.iso.date().nullish(),
-        usageEnd: z.iso.date().nullish(),
-        correctedBrlAmount: z.number().positive().max(999_999_999.99).multipleOf(0.01).nullish(),
-      })
+    changes: editChangesSchema.nullish(),
+    // Optional: only edits and deletes that do not reply to a confirmation pick their expense here.
+    target: z
+      .object({ expenseId: z.number().int().nullable(), candidateIds: z.array(z.number().int()) })
       .nullish(),
   })
   // A reply whose items contradict its intent is as wrong as an invalid one, so it goes to the fallback.
@@ -90,6 +97,16 @@ type ClassifyInput = {
   timezone: string
   /** The expense the message replies to, so a relative edit ('got 10 back') resolves to a new amount. */
   linkedExpense?: { amount: string; currency: string; category: string; description: string }
+  /** The author's latest expenses, so an edit or delete that is not a reply can name its target. */
+  recentExpenses?: RecentExpense[]
+}
+
+export type RecentExpense = {
+  id: number
+  date: string
+  description: string
+  amount: string
+  currency: string
 }
 
 const INSTRUCTIONS = `You read messages a couple sends to their travel expense bot and classify them.
@@ -123,9 +140,14 @@ budget is null unless the intent is SET_BUDGET. Then:
 - year: only when the message states the year, else null. Never infer it.
 
 changes is null unless the intent is EDIT_EXPENSE. Then it holds only the fields the message changes, each with the same meaning as in items; leave out the others:
-- amount: the new total. A partial refund ('got 10 back') is the replied expense's amount minus the refund.
+- amount: the new total. Leave it out for a partial refund.
+- refundAmount: the amount given back in a partial refund ('got 10 back'), in the expense's currency.
 - currency, category, description, date, usageStart, usageEnd: as for items.
-- correctedBrlAmount: the amount in reais actually charged, when the message gives it for an expense in another currency ('actually it was 132 reais' replying to a EUR expense). Then leave currency out, and leave amount out unless the message also gives a new amount in the expense's own currency ('it was 20 euros, 110 reais on the card').`
+- correctedBrlAmount: the amount in reais actually charged, when the message gives it for an expense in another currency ('actually it was 132 reais' replying to a EUR expense). Then leave currency out, and leave amount out unless the message also gives a new amount in the expense's own currency ('it was 20 euros, 110 reais on the card').
+
+target is null unless the intent is EDIT_EXPENSE or DELETE_EXPENSE and Recent expenses are listed. Then:
+- expenseId: the id of the one listed expense the message refers to, or null when none or several could fit.
+- candidateIds: the ids of the listed expenses that could fit when expenseId is null, else empty.`
 
 /**
  * Classifies a message and extracts its expense items. Tries the primary model, then the fallback once
@@ -141,7 +163,10 @@ export function createClassifier({
   fallback: LanguageModel
   timeoutMs?: number
 }) {
-  async function run(model: LanguageModel, { text, now, timezone, linkedExpense }: ClassifyInput) {
+  async function run(
+    model: LanguageModel,
+    { text, now, timezone, linkedExpense, recentExpenses }: ClassifyInput,
+  ) {
     const { output } = await generateText({
       model,
       output: Output.object({ schema: classificationSchema }),
@@ -151,6 +176,14 @@ export function createClassifier({
         ...(linkedExpense
           ? [
               `Replying to expense: ${linkedExpense.amount} ${linkedExpense.currency}, ${linkedExpense.category}, ${linkedExpense.description}`,
+            ]
+          : []),
+        ...(recentExpenses?.length
+          ? [
+              'Recent expenses:',
+              ...recentExpenses.map(
+                (e) => `#${e.id} ${e.date} ${e.description} ${e.amount} ${e.currency}`,
+              ),
             ]
           : []),
         `Message: ${text}`,
