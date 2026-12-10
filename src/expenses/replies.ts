@@ -20,7 +20,8 @@ export const HELP = [
   'Gastos: escreva do seu jeito, ex.: 25 eur almoço (sem moeda eu pergunto)',
   `Categorias: ${Object.values(CATEGORY_LABELS_PT).join(', ')}`,
   'Vários gastos: almoço 50 reais e uber 20 reais',
-  'Hospedagem e voos: Airbnb 800 eur de 20/04 a 25/04',
+  'Hospedagem: Airbnb 800 eur de 20/04 a 25/04',
+  'Voos: passagem 1200 reais dia 15/01, ficamos 3 meses',
   'Orçamento: nosso orçamento é 15 mil a partir de janeiro',
   'Saldo: quanto sobra hoje?',
   'Resumo: resumo do mês',
@@ -56,6 +57,16 @@ export const REQUEST_EXPIRED = 'Essa pergunta expirou. Envie o pedido de novo.'
 export const DATES_QUESTION = 'Quais datas? Ex.: 20/04 a 20/05'
 
 export const DATES_NOT_UNDERSTOOD = 'Não entendi as datas. Ex.: 20/04 a 20/05'
+
+export const STAY_QUESTION = 'Até quando vocês ficam? Ex.: 3 meses ou até 10/04'
+
+export const FLIGHT_QUESTION = 'Quando é o voo e até quando vocês ficam? Ex.: 15/01, 3 meses'
+
+export const STAY_NOT_UNDERSTOOD =
+  'Pode ser uma estimativa, dá para corrigir depois. Ex.: 3 meses ou até 10/04'
+
+export const FLIGHT_NOT_UNDERSTOOD =
+  'Pode ser uma estimativa, dá para corrigir depois. Ex.: 15/01, 3 meses'
 
 export const AMOUNT_MISSING =
   'Faltou o valor. Envie o gasto de novo com o valor, ex.: uber 25 reais.'

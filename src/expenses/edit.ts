@@ -11,6 +11,7 @@ import {
   statedUsage,
   totalAmount,
 } from './add-expenses.ts'
+import { stayEnd } from './stay.ts'
 
 export type EditChanges = NonNullable<Classification['changes']>
 
@@ -71,12 +72,25 @@ export function editedFields(
   if (changes.date && usageWasPurchaseDay) {
     usage = { usageStart: changes.date, usageEnd: changes.date }
   }
-  if (changes.usageStart || changes.usageEnd) {
+  if (changes.usageStart || changes.usageEnd || changes.duration) {
     // Stated days complete the period as the new date left it, not as it was stored.
     const usageStart = changes.usageStart ?? usage.usageStart
     const singleDay = changes.usageStart && usage.usageStart === usage.usageEnd
-    const usageEnd = changes.usageEnd ?? (singleDay ? usageStart : usage.usageEnd)
-    usage = statedUsage({ usageStart, usageEnd }) ?? usage
+    const statedEnd =
+      changes.usageEnd ?? (changes.duration ? stayEnd(usageStart, changes.duration) : null)
+    const usageEnd = statedEnd ?? (singleDay ? usageStart : usage.usageEnd)
+    const stated = statedUsage({ usageStart, usageEnd })
+    // A new end or length alone never shrinks a period spanning days to end on or before its start;
+    // a correction naming the start too ('foi só dia 20/04') still moves it.
+    const collapses =
+      !changes.usageStart &&
+      usage.usageEnd > usage.usageStart &&
+      stated &&
+      stated.usageEnd <= stated.usageStart
+    // A new start alone keeps the stored end, a full date: one it passes keeps the stored period
+    // instead of rolling that end into the next year.
+    const passesStoredEnd = !statedEnd && !singleDay && usageEnd <= usageStart
+    usage = stated && !collapses && !passesStoredEnd ? stated : usage
   }
   // Reais charged for a foreign-currency expense correct its rate, never its currency.
   const correctsRate = changes.correctedBrlAmount != null && expense.originalCurrency !== 'BRL'
@@ -168,7 +182,9 @@ export function changesFromItem(
     paidBy: item.paidBy ?? SENDER_PAID,
     // The stored purchase moment stays unless the item names another day.
     date: item.date !== localDay(expense.purchasedAt, timezone) ? item.date : null,
-    ...statedUsage(item),
+    // A flight that names its day but no stay keeps the stored end; `editedFields` checks the order.
+    ...(statedUsage(item) ??
+      (item.flight && item.usageStart ? { usageStart: item.usageStart } : {})),
   }
 }
 

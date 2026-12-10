@@ -1,6 +1,7 @@
 import { generateText, type LanguageModel, Output } from 'ai'
 import { z } from 'zod'
 import { CATEGORIES } from '../expenses/categories.ts'
+import { durationSchema } from '../expenses/stay.ts'
 import { localDay, monthOf } from '../time/timezone.ts'
 
 export const INTENTS = [
@@ -29,6 +30,7 @@ export const editChangesSchema = z.object({
   date: z.iso.date().nullish(),
   usageStart: z.iso.date().nullish(),
   usageEnd: z.iso.date().nullish(),
+  duration: durationSchema.nullish(),
   // The bot subtracts it from the target expense, which the model may not know yet.
   refundAmount: z.number().positive().max(999_999_999.99).multipleOf(0.01).nullish(),
   correctedBrlAmount: z.number().positive().max(999_999_999.99).multipleOf(0.01).nullish(),
@@ -60,6 +62,9 @@ const classificationSchema = z
         usageEnd: z.iso.date().nullish(),
         periodVague: z.boolean().nullish(),
         perNight: z.boolean().nullish(),
+        // Optional so models may leave them out; a flight's stay end is computed from the duration.
+        flight: z.boolean().nullish(),
+        duration: durationSchema.nullish(),
         // Optional so models may leave it out; add-expenses only trusts a name it finds among the users.
         paidBy: z.string().trim().min(1).nullish(),
       }),
@@ -158,8 +163,10 @@ items is empty unless the intent is ADD_EXPENSE. For each item:
 - category: one of ${CATEGORIES.join(', ')}. Use other when in doubt.
 - description: a few words from the message describing the item, in the message's language. Never include the amount, the currency or the date. When nothing else describes the item, use an emoji or word the message gives, or the category's name in Portuguese.
 - date: YYYY-MM-DD when the message names the day the money was spent ('yesterday', 'on friday', 'March 3'), counted from Today. A bare weekday means its most recent occurrence, today included. null when the message names no such day, which means now. Days of a stay or a flight are not this date.
-- usageStart, usageEnd: YYYY-MM-DD days the expense is used, only when the message gives them. A stay (hotel, Airbnb, hostel) has usageStart = check-in and usageEnd = check-out. A flight, round trips included, has usageStart = usageEnd = the outbound day. Dates are day/month ('20/04' is April 20); without a year, usageStart is the occurrence closest to Today and usageEnd the first occurrence on or after usageStart, so '28/12 to 05/01' crosses into the next year. The days and months are kept exactly as written, even when the end comes before the start ('28/12 to 22/12' stays 28/12 and 22/12). null when the message gives no usage days.
+- usageStart, usageEnd: YYYY-MM-DD days the expense is used, only when the message gives them. A stay (hotel, Airbnb, hostel) has usageStart = check-in and usageEnd = check-out. A flight has usageStart = the outbound day and usageEnd = the return day of a round trip, or the day the message says they leave the destination ('ficamos até 10/04'); usageEnd is null when it gives neither. When a message lists the outbound and the return flights as separate items, the outbound flight's usageEnd is the return flight's day. Dates are day/month ('20/04' is April 20); without a year, usageStart is the occurrence closest to Today and usageEnd the first occurrence on or after usageStart, so '28/12 to 05/01' crosses into the next year. The days and months are kept exactly as written, even when the end comes before the start ('28/12 to 22/12' stays 28/12 and 22/12). null when the message gives no usage days.
 - periodVague: true only when the message hints at a usage period without giving its days ('Airbnb in April', 'hotel next week'); otherwise false.
+- flight: true only when the item is an air ticket itself ('passagem', 'voo', an airline ticket), one way or round trip; false for buses, trains, ferries and rides, and for flight extras (baggage, seat, travel insurance, fees).
+- duration: only for a flight whose message says how long they stay instead of the day they leave ('vamos ficar uns 3 meses', '40 dias', 'duas semanas'): count and unit (day, week, month or year). null otherwise; never compute an end date from it.
 - perNight: true when the amount is a price per night ('300 euros por noite', '80/noite', 'a diária'); then amount is that nightly price, and the description never includes 'por noite' or the period. Otherwise false.
 - paidBy: when the message says another person paid ('Duda paid for dinner'), that person's name exactly as written in Group members, mapping a nickname or short name to the listed name it stands for. null when the sender paid, no payer is named, or the payer is not one of the Group members.
 
@@ -174,7 +181,8 @@ budget is null unless the intent is SET_BUDGET. Then:
 changes is null unless the intent is EDIT_EXPENSE. Then it holds only the fields the message changes, each with the same meaning as in items; leave out the others:
 - amount: the new total. Leave it out for a partial refund.
 - refundAmount: the amount given back in a partial refund ('got 10 back'), in the expense's currency.
-- currency, category, description, date, usageStart, usageEnd: as for items.
+- currency, category, description, date, usageStart, usageEnd: as for items. For a flight, usageStart is the new outbound day and usageEnd the new day they leave the destination ('na verdade ficamos até 22/02').
+- duration: a new length of the stay counted from its start ('ficamos 2 meses'), as for items; then leave usageEnd out.
 - correctedBrlAmount: the amount in reais actually charged, when the message gives it for an expense in another currency ('actually it was 132 reais' replying to a EUR expense). Then leave currency out, and leave amount out unless the message also gives a new amount in the expense's own currency ('it was 20 euros, 110 reais on the card').
 - paidBy: only when the message corrects who paid. The payer's name as for items ('Duda paid that one'), or '${SENDER_PAID}' when the sender says they paid it ('I paid', 'eu paguei').
 

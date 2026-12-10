@@ -1,0 +1,1 @@
+ALTER TYPE "public"."pending_request_type" ADD VALUE 'stay';
