@@ -4,7 +4,7 @@ import { serve } from '@hono/node-server'
 import { createApp } from './app.ts'
 import { createHandleMessage } from './bot/handle-message.ts'
 import { budgetNotes, pastDayNotes } from './budget/alerts.ts'
-import { getBalance, getDailyBalance } from './budget/daily-limit.ts'
+import { getBalance, getDailyBalance, getMonthBalance } from './budget/daily-limit.ts'
 import { claimBudgetAlert } from './db/budget-alerts.ts'
 import { getBudgetForMonth, setBudget } from './db/budgets.ts'
 import { createDb } from './db/client.ts'
@@ -62,13 +62,14 @@ const handleMessage = createHandleMessage({
   getTimezone: () => getTimezone(db),
   setTimezone: (timezone, userId) => setTimezone(db, timezone, userId),
   setBudget: (input) => setBudget(db, input),
-  getMonthSummary: (now) =>
+  getMonthSummary: (now, month) =>
     getMonthSummary(
       {
         getTimezone: () => getTimezone(db),
         findMonthExpensesWithAuthor: (start, end) => findMonthExpensesWithAuthor(db, start, end),
       },
       now,
+      month,
     ),
   createPendingRequest: (row) => createPendingRequest(db, row),
   findPendingRequest: (query) => findPendingRequest(db, query),
@@ -102,6 +103,7 @@ const handleMessage = createHandleMessage({
   findLiveExpensesByIds: (ids) => findLiveExpensesByIds(db, ids),
   getDailyBalance: () => getDailyBalance(balanceDeps, new Date()),
   getBalance: () => getBalance(balanceDeps, new Date()),
+  getMonthBalance: (month) => getMonthBalance(balanceDeps, month),
   budgetNotes: async (rows) => [
     ...(await pastDayNotes(balanceDeps, rows, new Date())),
     ...(await budgetNotes(

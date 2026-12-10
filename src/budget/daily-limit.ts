@@ -1,6 +1,7 @@
 import { formatAmount } from '../expenses/replies.ts'
 import { daysInMonth, localDay, monthBounds, monthOf } from '../time/timezone.ts'
 import { type Allocatable, allocate, toCents } from './allocation.ts'
+import { monthLabel } from './budgets.ts'
 
 /** What can still be spent today, in integer cents; leftToday is negative when today is overspent. */
 export type DailyBalance = { dailyLimit: number; spentToday: number; leftToday: number }
@@ -46,10 +47,9 @@ type BalanceDeps = {
 /** Today's balance plus what is left of the month budget (cents, negative when over budget). */
 export type Balance = { day: DailyBalance; monthLeft: number }
 
-/** The balance of the local day `now` falls on, or null when that month has no budget. */
-export async function getBalance(deps: BalanceDeps, now: Date): Promise<Balance | null> {
-  const today = localDay(now, await deps.getTimezone())
-  const { monthStart, monthEnd } = monthBounds(monthOf(today))
+/** A month's budget, its expenses and the cents they allocate to it; null when it has no budget. */
+async function loadMonth(deps: BalanceDeps, month: string) {
+  const { monthStart, monthEnd } = monthBounds(month)
   const budget = await deps.getBudgetForMonth(monthStart)
   if (!budget) return null
   const expenses = await deps.findMonthExpenses(monthStart, monthEnd)
@@ -57,10 +57,42 @@ export async function getBalance(deps: BalanceDeps, now: Date): Promise<Balance 
     (total, expense) => total + allocate(expense, monthStart, monthEnd),
     0,
   )
+  return { budget: budget.monthlyAmount, expenses, allocated }
+}
+
+/** The balance of the local day `now` falls on, or null when that month has no budget. */
+export async function getBalance(deps: BalanceDeps, now: Date): Promise<Balance | null> {
+  const today = localDay(now, await deps.getTimezone())
+  const loaded = await loadMonth(deps, monthOf(today))
+  if (!loaded) return null
   return {
-    day: computeDailyBalance({ budget: budget.monthlyAmount, expenses, today }),
-    monthLeft: toCents(budget.monthlyAmount) - allocated,
+    day: computeDailyBalance({ budget: loaded.budget, expenses: loaded.expenses, today }),
+    monthLeft: toCents(loaded.budget) - loaded.allocated,
   }
+}
+
+/** A month's budget and what its expenses already take from it, in cents; no daily figure. */
+export type MonthBalance = { month: string; budget: number; allocated: number }
+
+/** The balance of `month` ('YYYY-MM') as a whole, or null when it has no budget. */
+export async function getMonthBalance(
+  deps: BalanceDeps,
+  month: string,
+): Promise<MonthBalance | null> {
+  const loaded = await loadMonth(deps, month)
+  return loaded && { month, budget: toCents(loaded.budget), allocated: loaded.allocated }
+}
+
+/** The answer to 'how much is left in January?': the month's budget, what is committed and what is left. */
+export function monthBalanceReply(month: string, balance: MonthBalance | null) {
+  const label = monthLabel(month)
+  if (balance === null) return `Nenhum orçamento definido para ${label}`
+  const left = balance.budget - balance.allocated
+  return [
+    `Orçamento de ${label}: ${reais(balance.budget)}`,
+    `Já comprometido: ${reais(balance.allocated)}`,
+    left < 0 ? `Orçamento do mês excedido em ${reais(left)}` : `Restam no mês: ${reais(left)}`,
+  ].join('\n')
 }
 
 /** Today's balance alone, for confirmations; null when that month has no budget. */

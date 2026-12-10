@@ -1,6 +1,12 @@
 import { z } from 'zod'
 import { BUDGET_NOT_IN_REAIS, budgetSetReply, budgetStart } from '../budget/budgets.ts'
-import { type Balance, balanceLine, balanceReply } from '../budget/daily-limit.ts'
+import {
+  type Balance,
+  balanceLine,
+  balanceReply,
+  type MonthBalance,
+  monthBalanceReply,
+} from '../budget/daily-limit.ts'
 import type { ExpenseChanges, StoredExpense } from '../db/expenses.ts'
 import type { NewPendingRequest, PendingRequest } from '../db/pending-requests.ts'
 import {
@@ -44,7 +50,7 @@ import {
 import { type MonthSummary, summaryReply } from '../expenses/summary.ts'
 import { type Classification, editChangesSchema, type RecentExpense } from '../llm/classify.ts'
 import type { TelegramMessage } from '../telegram/update.ts'
-import { localDay, resolveTimezone } from '../time/timezone.ts'
+import { localDay, monthOf, resolveTimezone } from '../time/timezone.ts'
 
 type AddExpensesDeps = Parameters<typeof addExpenses>[0]
 
@@ -58,8 +64,8 @@ type Deps = AddExpensesDeps & {
   }) => Promise<Classification>
   getTimezone: () => Promise<string>
   setTimezone: (timezone: string, userId: number) => Promise<string>
-  /** Optional: a summary request is ignored while it is not wired. */
-  getMonthSummary?: (now: Date) => Promise<MonthSummary>
+  /** The summary of `month` ('YYYY-MM'), by default the month at `now`. Unwired, summary requests are ignored. */
+  getMonthSummary?: (now: Date, month?: string) => Promise<MonthSummary>
   setBudget: (input: {
     amount: string
     effectiveFrom: string
@@ -79,6 +85,8 @@ type Deps = AddExpensesDeps & {
   ) => Promise<void>
   /** Today's and the month's balance; null when the month has no budget. Unwired, GET_BALANCE is ignored. */
   getBalance?: () => Promise<Balance | null>
+  /** A whole month's balance; null when it has no budget. Unwired, another month's balance is declined. */
+  getMonthBalance?: (month: string) => Promise<MonthBalance | null>
   /** Live expenses a bot message confirmed. Unwired (or without updateExpense), replies never edit. */
   findExpensesByBotMessage?: (telegramBotMessageId: number) => Promise<StoredExpense[]>
   updateExpense?: (id: number, changes: ExpenseChanges) => Promise<StoredExpense | undefined>
@@ -191,15 +199,21 @@ export function createHandleMessage({
     if (classification.intent === 'GET_BALANCE' && deps.getBalance) {
       await deps.sendMessage({
         chatId: message.chatId,
-        text: balanceReply(await deps.getBalance()),
+        text: await balanceAnswer(deps, deps.getBalance, classification.period, timezone),
         replyToMessageId: message.messageId,
       })
       return
     }
     if (classification.intent === 'GET_SUMMARY' && deps.getMonthSummary) {
+      const named = classification.period?.month
+      const other =
+        named && named !== monthOf(localDay(message.sentAt, timezone)) ? named : undefined
+      const summary = other
+        ? await deps.getMonthSummary(message.sentAt, other)
+        : await deps.getMonthSummary(message.sentAt)
       await deps.sendMessage({
         chatId: message.chatId,
-        text: summaryReply(await deps.getMonthSummary(message.sentAt)),
+        text: summaryReply(summary, other !== undefined),
         replyToMessageId: message.messageId,
       })
       return
@@ -282,6 +296,32 @@ async function setBudget(
   })
   // A redelivery confirms what the first delivery stored, even if the model now reads it differently.
   await reply(budgetSetReply(stored.monthlyAmount, stored.effectiveFrom))
+}
+
+const DAILY_BALANCE_TODAY_ONLY = 'O saldo diário é só para hoje.'
+const OTHER_MONTH_UNAVAILABLE = 'Só tenho o saldo de hoje e deste mês.'
+
+/**
+ * The answer to a balance question: a named month other than the current one gets that month's
+ * balance, and a named day other than today is told the daily figure is only for today.
+ */
+async function balanceAnswer(
+  deps: ClockedDeps,
+  getBalance: () => Promise<Balance | null>,
+  period: Classification['period'],
+  timezone: string,
+) {
+  const today = localDay(deps.now(), timezone)
+  const day = period?.day
+  const month = day ? monthOf(day) : period?.month
+  const notes = day && day !== today ? [DAILY_BALANCE_TODAY_ONLY] : []
+  if (month && month !== monthOf(today)) {
+    if (deps.getMonthBalance) {
+      return [...notes, monthBalanceReply(month, await deps.getMonthBalance(month))].join('\n')
+    }
+    notes.push(OTHER_MONTH_UNAVAILABLE)
+  }
+  return [...notes, balanceReply(await getBalance())].join('\n')
 }
 
 /** The items when every one states an amount; undefined when any lacks one, so nothing is saved. */
