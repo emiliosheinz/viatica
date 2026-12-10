@@ -62,6 +62,15 @@ export async function updateExpense(db: Database['db'], id: number, changes: Exp
   return row
 }
 
+/** Soft-deletes the live rows with these ids; already deleted rows keep their deleted_at. */
+export async function softDeleteExpenses(db: Database['db'], ids: number[]) {
+  if (ids.length === 0) return
+  await db
+    .update(expenses)
+    .set({ deletedAt: new Date(), updatedAt: new Date() })
+    .where(and(inArray(expenses.id, ids), isNull(expenses.deletedAt)))
+}
+
 /** Live converted rows whose usage overlaps monthStart..monthEnd ('YYYY-MM-DD', inclusive). */
 export async function findMonthExpenses(db: Database['db'], monthStart: string, monthEnd: string) {
   return db

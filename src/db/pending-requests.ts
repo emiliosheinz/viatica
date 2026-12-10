@@ -3,7 +3,10 @@ import type { Database } from './client.ts'
 import { pendingRequests } from './schema.ts'
 
 export type NewPendingRequest = Omit<typeof pendingRequests.$inferInsert, 'id' | 'createdAt'>
-export type PendingRequest = typeof pendingRequests.$inferSelect
+// payload is optional so requests of the types that carry none need not spell it out.
+export type PendingRequest = Omit<typeof pendingRequests.$inferSelect, 'payload'> & {
+  payload?: unknown
+}
 
 export async function createPendingRequest(db: Database['db'], row: NewPendingRequest) {
   await db.insert(pendingRequests).values(row)
