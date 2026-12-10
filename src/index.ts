@@ -3,10 +3,16 @@ import { createGoogleGenerativeAI } from '@ai-sdk/google'
 import { serve } from '@hono/node-server'
 import { createApp } from './app.ts'
 import { createHandleMessage } from './bot/handle-message.ts'
-import { setBudget } from './db/budgets.ts'
+import { getDailyBalance } from './budget/daily-limit.ts'
+import { getBudgetForMonth, setBudget } from './db/budgets.ts'
 import { createDb } from './db/client.ts'
 import { findRate, saveRates } from './db/exchange-rates.ts'
-import { findExpensesByMessage, insertExpenses, setBotMessageId } from './db/expenses.ts'
+import {
+  findExpensesByMessage,
+  findMonthExpenses,
+  insertExpenses,
+  setBotMessageId,
+} from './db/expenses.ts'
 import {
   createPendingRequest,
   deletePendingRequest,
@@ -55,6 +61,15 @@ const handleMessage = createHandleMessage({
   insertExpenses: (rows) => insertExpenses(db, rows),
   findExpensesByMessage: (messageId) => findExpensesByMessage(db, messageId),
   setBotMessageId: (ids, botMessageId) => setBotMessageId(db, ids, botMessageId),
+  getDailyBalance: () =>
+    getDailyBalance(
+      {
+        getTimezone: () => getTimezone(db),
+        getBudgetForMonth: (monthStart) => getBudgetForMonth(db, monthStart),
+        findMonthExpenses: (monthStart, monthEnd) => findMonthExpenses(db, monthStart, monthEnd),
+      },
+      new Date(),
+    ),
 })
 const app = createApp({
   pingDb: database.ping,

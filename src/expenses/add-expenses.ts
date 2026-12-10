@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { balanceLine, type DailyBalance } from '../budget/daily-limit.ts'
 import type { NewExpense, StoredExpense } from '../db/expenses.ts'
 import type { Conversion } from '../fx/convert.ts'
 import { rateDay } from '../fx/convert.ts'
@@ -70,6 +71,8 @@ type ConfirmDeps = {
     replyToMessageId?: number
   }) => Promise<{ messageId: number }>
   setBotMessageId: (ids: number[], botMessageId: number) => Promise<void>
+  /** When given, every confirmation ends with the balance line; null means no budget for the month. */
+  getDailyBalance?: () => Promise<DailyBalance | null>
 }
 
 type Deps = ConfirmDeps & {
@@ -80,7 +83,8 @@ type Deps = ConfirmDeps & {
 
 /**
  * Replies once to the user's message with the stored rows that have no bot message yet, then marks
- * those rows with the reply's id. Does nothing when every row was already answered.
+ * those rows with the reply's id, followed by the balance line when the balance dep is wired. Does
+ * nothing when every row was already answered.
  */
 export async function confirmExpenses(
   deps: ConfirmDeps,
@@ -92,9 +96,12 @@ export async function confirmExpenses(
     .sort((a, b) => a.itemIndex - b.itemIndex)
   if (unreplied.length === 0) return
 
+  const lines = [buildConfirmation(unreplied)]
+  if (deps.getDailyBalance) lines.push(balanceLine(await deps.getDailyBalance()))
+  const text = lines.join('\n')
   const { messageId } = await deps.sendMessage({
     chatId: message.chatId,
-    text: buildConfirmation(unreplied),
+    text,
     replyToMessageId: message.messageId,
   })
   await deps.setBotMessageId(
