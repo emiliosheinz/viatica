@@ -86,6 +86,14 @@ const SHARED_MONTH = new RegExp(
   'g',
 )
 
+/** The numeric dates a message writes ('28/12 a 22/12'), in order, as day and month. */
+export function statedDayMonths(text: string) {
+  return [...text.matchAll(DATE)].map((match) => ({
+    day: Number(match[1]),
+    month: Number(match[2]),
+  }))
+}
+
 /** A normalized reply with its spelled-out dates in numeric form: 'de 1 a 28 de fevereiro' -> 'de 1/2 a 28/2'. */
 function numericDates(text: string) {
   return text

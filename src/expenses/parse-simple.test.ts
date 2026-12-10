@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseCurrency, parseCurrencyReply, parseSimple } from './parse-simple.ts'
+import { parseCurrency, parseCurrencyReply, parseSimple, statedDayMonths } from './parse-simple.ts'
 
 describe('parseSimple', () => {
   it.each([
@@ -91,4 +91,17 @@ describe('parseCurrencyReply', () => {
       expect(parseCurrencyReply(text)).toBeUndefined()
     },
   )
+})
+
+describe('statedDayMonths', () => {
+  it('lists numeric dates in order, ignoring the year', () => {
+    expect(statedDayMonths('de 28/12 a 05/01/2027')).toEqual([
+      { day: 28, month: 12 },
+      { day: 5, month: 1 },
+    ])
+  })
+
+  it('finds none in named dates', () => {
+    expect(statedDayMonths('de 20 a 25 de dezembro')).toEqual([])
+  })
 })

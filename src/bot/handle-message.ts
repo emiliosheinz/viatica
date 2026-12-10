@@ -30,6 +30,7 @@ import {
   parseDatesReply,
   parseSimple,
   parseYesNo,
+  statedDayMonths,
 } from '../expenses/parse-simple.ts'
 import {
   AMOUNT_MISSING,
@@ -289,12 +290,36 @@ export function createHandleMessage({
       await ask(deps, { userId: user.id, message, type: 'currency', text: CURRENCY_QUESTION })
       return
     }
-    if (items.some(hasUnclearPeriod)) {
+    const checked = keepStatedDates(message.text, items)
+    if (checked.some(hasUnclearPeriod)) {
       await ask(deps, { userId: user.id, message, type: 'dates', text: DATES_QUESTION })
       return
     }
-    await addNewExpenses(deps, { userId: user.id, message, items, timezone })
+    await addNewExpenses(deps, { userId: user.id, message, items: checked, timezone })
   }
+}
+
+/**
+ * When the text writes exactly two numeric dates and one item has a period, the period must keep
+ * those days and months in that order; a model that moved the end ('28/12 a 22/12' -> 22/01) makes
+ * the period unclear so the bot asks.
+ */
+function keepStatedDates(text: string, items: ExpenseItem[]) {
+  const dates = statedDayMonths(text)
+  const periods = items.filter((item) => item.usageStart)
+  const [period] = periods
+  if (dates.length !== 2 || periods.length !== 1 || !period?.usageStart) return items
+  // A one-day period (a round-trip flight's outbound day) keeps only the first date.
+  const days = period.usageEnd && period.usageEnd !== period.usageStart ? 2 : 1
+  const kept = [period.usageStart, period.usageEnd]
+    .slice(0, days)
+    .every(
+      (iso, i) =>
+        Number(iso?.slice(8, 10)) === dates[i]?.day && Number(iso?.slice(5, 7)) === dates[i]?.month,
+    )
+  return kept
+    ? items
+    : items.map((item) => (item === period ? { ...item, periodVague: true } : item))
 }
 
 /** The classifier's filter with a person kept only when it is a known name; undefined when nothing narrows it. */
@@ -852,7 +877,9 @@ async function answerDatesQuestion(
     fill: (request) => {
       const period = parseDatesReply(message.text, localDay(request.originalSentAt, timezone))
       if (!period) return undefined
-      return (items) => {
+      return (stated) => {
+        // The re-classified original may move its dates again; the answer replaces such a period.
+        const items = keepStatedDates(request.originalMessage, stated)
         const anyUnclear = items.some(hasUnclearPeriod)
         const noted = NOTED_CURRENCY.exec(request.originalMessage)?.[1] ?? null
         return items.map((item) => {
