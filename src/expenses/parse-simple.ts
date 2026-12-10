@@ -1,7 +1,7 @@
 import type { Category } from './categories.ts'
 
 /** Words people use for a currency, lowercase and without accents, mapped to the ISO code. */
-export const CURRENCY_ALIASES: Record<string, 'BRL' | 'EUR' | 'USD'> = {
+export const CURRENCY_ALIASES: Record<string, string> = {
   brl: 'BRL',
   r$: 'BRL',
   real: 'BRL',
@@ -12,10 +12,19 @@ export const CURRENCY_ALIASES: Record<string, 'BRL' | 'EUR' | 'USD'> = {
   euros: 'EUR',
   usd: 'USD',
   us$: 'USD',
+  u$: 'USD',
+  u$s: 'USD',
+  us$s: 'USD',
   dolar: 'USD',
   dolares: 'USD',
   dollar: 'USD',
   dollars: 'USD',
+  gbp: 'GBP',
+  '£': 'GBP',
+  libra: 'GBP',
+  libras: 'GBP',
+  pound: 'GBP',
+  pounds: 'GBP',
 }
 
 /** The ISO code a word names ('Reais', 'dólares', '€'), or undefined when it names none. */
@@ -181,7 +190,7 @@ const AMOUNT = /^(?:0|[1-9]\d{0,8})(?:[.,]\d{1,2})?$/
 
 export type SimpleExpense = {
   amount: number
-  currency: 'BRL' | 'EUR' | 'USD'
+  currency: string
   category: Category
   description: string
 }
