@@ -261,9 +261,14 @@ describe('deleting an expense by replying to its confirmation', () => {
 
     await post(reply('apaga isso'))
 
-    expect(created).toEqual([])
+    expect(created).toEqual([
+      expect.objectContaining({
+        type: 'choose_expense',
+        payload: expect.objectContaining({ candidateIds: [7, 8] }),
+      }),
+    ])
     expect(sendMessage.mock.calls[0]?.[0].text).toBe(
-      'Essa confirmação tem mais de um gasto. Qual deles?',
+      'Qual gasto?\n1. almoço (R$ 15,00) em 09/12\n2. almoço (R$ 15,00) em 09/12\nResponda com o número.',
     )
   })
 })

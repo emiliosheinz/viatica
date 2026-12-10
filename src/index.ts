@@ -12,6 +12,8 @@ import { findRate, saveRates } from './db/exchange-rates.ts'
 import {
   findExpensesByBotMessage,
   findExpensesByMessage,
+  findLatestExpenses,
+  findLiveExpensesByIds,
   findMonthExpenses,
   findMonthExpensesWithAuthor,
   insertExpenses,
@@ -36,6 +38,8 @@ import { createTelegramClient } from './telegram/client.ts'
 
 const PRIMARY_MODEL = 'claude-haiku-5-5'
 const FALLBACK_MODEL = 'gemini-3.5-flash-lite'
+// ponytail: edits and deletes that are not replies pick from this many of the author's latest expenses; search the full history if older ones matter.
+const RECENT_EXPENSE_LIMIT = 10
 
 const env = parseEnv(process.env)
 const database = createDb(env.DATABASE_URL)
@@ -85,6 +89,8 @@ const handleMessage = createHandleMessage({
   findExpensesByBotMessage: (botMessageId) => findExpensesByBotMessage(db, botMessageId),
   updateExpense: (id, changes) => updateExpense(db, id, changes),
   softDeleteExpenses: (ids) => softDeleteExpenses(db, ids),
+  findLatestExpenses: (userId) => findLatestExpenses(db, userId, RECENT_EXPENSE_LIMIT),
+  findLiveExpensesByIds: (ids) => findLiveExpensesByIds(db, ids),
   getDailyBalance: () => getDailyBalance(balanceDeps, new Date()),
   getBalance: () => getBalance(balanceDeps, new Date()),
   budgetNotes: (rows) =>

@@ -1,4 +1,4 @@
-import { and, eq, gt, gte, inArray, isNull, lte, or } from 'drizzle-orm'
+import { and, desc, eq, gt, gte, inArray, isNull, lte, or } from 'drizzle-orm'
 import type { Database } from './client.ts'
 import { expenses, users } from './schema.ts'
 
@@ -60,6 +60,25 @@ export async function updateExpense(db: Database['db'], id: number, changes: Exp
     .where(and(eq(expenses.id, id), isNull(expenses.deletedAt)))
     .returning()
   return row
+}
+
+/** The author's latest live expenses, newest first. */
+export async function findLatestExpenses(db: Database['db'], userId: number, limit: number) {
+  return db
+    .select()
+    .from(expenses)
+    .where(and(eq(expenses.userId, userId), isNull(expenses.deletedAt)))
+    .orderBy(desc(expenses.createdAt), desc(expenses.id))
+    .limit(limit)
+}
+
+/** The live rows with these ids. */
+export async function findLiveExpensesByIds(db: Database['db'], ids: number[]) {
+  if (ids.length === 0) return []
+  return db
+    .select()
+    .from(expenses)
+    .where(and(inArray(expenses.id, ids), isNull(expenses.deletedAt)))
 }
 
 /** Soft-deletes the live rows with these ids; already deleted rows keep their deleted_at. */
