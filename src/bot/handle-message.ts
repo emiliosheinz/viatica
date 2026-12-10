@@ -102,6 +102,10 @@ type Deps = AddExpensesDeps & {
   deletePendingRequest: (
     query: Pick<PendingRequest, 'telegramBotMessageId' | 'userId'>,
   ) => Promise<void>
+  /** The author's open currency or dates questions asked about the message sent at `originalSentAt`. Unwired, editing a message that created no expense is ignored. */
+  findPendingRequestsForMessage?: (
+    query: Pick<PendingRequest, 'userId' | 'originalSentAt'> & { at: Date },
+  ) => Promise<PendingRequest[]>
   /** The user's request of any type a bot message asked, expired or not. Unwired, a late reply is handled as a new message. */
   findAnyPendingRequest?: (
     query: Pick<PendingRequest, 'telegramBotMessageId' | 'userId'>,
@@ -186,126 +190,134 @@ export function createHandleMessage({
     if (await answerDeleteQuestion(deps, { userId: user.id, message })) return
     if (await answerChooseQuestion(deps, { userId: user.id, message, timezone })) return
 
-    const linked = await linkedExpenses(deps, message)
-    if (linked.length === 0) {
-      const simple = parseSimple(message.text)
-      if (simple) {
-        const item: ExpenseItem = { ...simple, date: null }
-        await addNewExpenses(deps, { userId: user.id, message, items: [item], timezone })
-        return
-      }
-    }
-
-    const recent =
-      linked.length === 0 && deps.findLatestExpenses ? await deps.findLatestExpenses(user.id) : []
-    const [only] = linked
-    const classification = await classifyOrLog(deps, {
-      recentExpenses: recent.map(recentExpense),
-      text: message.text,
-      timezone,
-      linkedExpense:
-        only && linked.length === 1
-          ? {
-              amount: only.originalAmount,
-              currency: only.originalCurrency,
-              category: only.category,
-              description: only.description,
-            }
-          : undefined,
-    })
-    if (!classification) return
-
-    const action = expenseAction(classification)
-    if (action && linked.length > 0) {
-      await actOnExpense(deps, { userId: user.id, message, timezone, action, candidates: linked })
-      return
-    }
-    if (action && deps.findLatestExpenses) {
-      await actOnExpense(deps, {
-        userId: user.id,
-        message,
-        timezone,
-        action,
-        ...targetCandidates(recent, classification.target),
-      })
-      return
-    }
-
-    if (classification.intent === 'HELP') {
-      await deps.sendMessage({
-        chatId: message.chatId,
-        text: HELP,
-        replyToMessageId: message.messageId,
-      })
-      return
-    }
-    if (classification.intent === 'GET_BALANCE' && deps.getBalance) {
-      await deps.sendMessage({
-        chatId: message.chatId,
-        text: await balanceAnswer(deps, deps.getBalance, classification.period, timezone),
-        replyToMessageId: message.messageId,
-      })
-      return
-    }
-    if (classification.intent === 'GET_SUMMARY' && deps.getMonthSummary) {
-      const named = classification.period?.month
-      const other =
-        named && named !== monthOf(localDay(message.sentAt, timezone)) ? named : undefined
-      const people = deps.listUsers ? (await deps.listUsers()).map((user) => user.name) : []
-      const filter = summaryFilter(classification.summaryFilter, people)
-      const summary =
-        other || filter
-          ? await deps.getMonthSummary(message.sentAt, other, filter)
-          : await deps.getMonthSummary(message.sentAt)
-      await deps.sendMessage({
-        chatId: message.chatId,
-        text: filter
-          ? filteredSummaryReply(summary, filter)
-          : summaryReply(summary, other !== undefined),
-        replyToMessageId: message.messageId,
-      })
-      return
-    }
-    if (classification.intent === 'LIST_EXPENSES' && deps.findGroupLatestExpenses) {
-      await deps.sendMessage({
-        chatId: message.chatId,
-        text: latestExpensesReply(await deps.findGroupLatestExpenses()),
-        replyToMessageId: message.messageId,
-      })
-      return
-    }
-    if (classification.intent === 'SET_TIMEZONE' && classification.timezone) {
-      await setTimezone(deps, { userId: user.id, message, timezone: classification.timezone })
-      return
-    }
-    if (classification.intent === 'SET_BUDGET' && classification.budget) {
-      await setBudget(deps, { userId: user.id, message, timezone, budget: classification.budget })
-      return
-    }
-    if (classification.intent !== 'ADD_EXPENSE' || classification.items.length === 0) {
-      await rejectDatesAnswer(deps, { userId: user.id, message })
-      return
-    }
-    const items = withAmounts(classification.items)
-    if (!items) {
-      await deps.sendMessage({
-        chatId: message.chatId,
-        text: AMOUNT_MISSING,
-        replyToMessageId: message.messageId,
-      })
-      return
-    }
-    if (items.some((item) => item.currency === null)) {
-      await ask(deps, { userId: user.id, message, type: 'currency', text: CURRENCY_QUESTION })
-      return
-    }
-    const checked = keepStatedDates(message.text, items)
-    if (checked.some(hasUnclearPeriod)) {
-      await ask(deps, { userId: user.id, message, type: 'dates', text: DATES_QUESTION })
-      return
-    }
-    await addNewExpenses(deps, { userId: user.id, message, items: checked, timezone })
+    await handleNewMessage(deps, { userId: user.id, message, timezone })
   }
+}
+
+/** Routes a message that answers no open question: a parsed or classified expense, edit, delete or query. */
+async function handleNewMessage(
+  deps: ClockedDeps,
+  input: { userId: number; message: TelegramMessage; timezone: string },
+) {
+  const { userId, message, timezone } = input
+  const linked = await linkedExpenses(deps, message)
+  if (linked.length === 0) {
+    const simple = parseSimple(message.text)
+    if (simple) {
+      const item: ExpenseItem = { ...simple, date: null }
+      await addNewExpenses(deps, { userId: userId, message, items: [item], timezone })
+      return
+    }
+  }
+
+  const recent =
+    linked.length === 0 && deps.findLatestExpenses ? await deps.findLatestExpenses(userId) : []
+  const [only] = linked
+  const classification = await classifyOrLog(deps, {
+    recentExpenses: recent.map(recentExpense),
+    text: message.text,
+    timezone,
+    linkedExpense:
+      only && linked.length === 1
+        ? {
+            amount: only.originalAmount,
+            currency: only.originalCurrency,
+            category: only.category,
+            description: only.description,
+          }
+        : undefined,
+  })
+  if (!classification) return
+
+  const action = expenseAction(classification)
+  if (action && linked.length > 0) {
+    await actOnExpense(deps, { userId: userId, message, timezone, action, candidates: linked })
+    return
+  }
+  if (action && deps.findLatestExpenses) {
+    await actOnExpense(deps, {
+      userId: userId,
+      message,
+      timezone,
+      action,
+      ...targetCandidates(recent, classification.target),
+    })
+    return
+  }
+
+  if (classification.intent === 'HELP') {
+    await deps.sendMessage({
+      chatId: message.chatId,
+      text: HELP,
+      replyToMessageId: message.messageId,
+    })
+    return
+  }
+  if (classification.intent === 'GET_BALANCE' && deps.getBalance) {
+    await deps.sendMessage({
+      chatId: message.chatId,
+      text: await balanceAnswer(deps, deps.getBalance, classification.period, timezone),
+      replyToMessageId: message.messageId,
+    })
+    return
+  }
+  if (classification.intent === 'GET_SUMMARY' && deps.getMonthSummary) {
+    const named = classification.period?.month
+    const other = named && named !== monthOf(localDay(message.sentAt, timezone)) ? named : undefined
+    const people = deps.listUsers ? (await deps.listUsers()).map((user) => user.name) : []
+    const filter = summaryFilter(classification.summaryFilter, people)
+    const summary =
+      other || filter
+        ? await deps.getMonthSummary(message.sentAt, other, filter)
+        : await deps.getMonthSummary(message.sentAt)
+    await deps.sendMessage({
+      chatId: message.chatId,
+      text: filter
+        ? filteredSummaryReply(summary, filter)
+        : summaryReply(summary, other !== undefined),
+      replyToMessageId: message.messageId,
+    })
+    return
+  }
+  if (classification.intent === 'LIST_EXPENSES' && deps.findGroupLatestExpenses) {
+    await deps.sendMessage({
+      chatId: message.chatId,
+      text: latestExpensesReply(await deps.findGroupLatestExpenses()),
+      replyToMessageId: message.messageId,
+    })
+    return
+  }
+  if (classification.intent === 'SET_TIMEZONE' && classification.timezone) {
+    await setTimezone(deps, { userId: userId, message, timezone: classification.timezone })
+    return
+  }
+  if (classification.intent === 'SET_BUDGET' && classification.budget) {
+    await setBudget(deps, { userId: userId, message, timezone, budget: classification.budget })
+    return
+  }
+  if (classification.intent !== 'ADD_EXPENSE' || classification.items.length === 0) {
+    await rejectDatesAnswer(deps, { userId: userId, message })
+    return
+  }
+  const items = withAmounts(classification.items)
+  if (!items) {
+    await deps.sendMessage({
+      chatId: message.chatId,
+      text: AMOUNT_MISSING,
+      replyToMessageId: message.messageId,
+    })
+    return
+  }
+  if (items.some((item) => item.currency === null)) {
+    await ask(deps, { userId: userId, message, type: 'currency', text: CURRENCY_QUESTION })
+    return
+  }
+  const checked = keepStatedDates(message.text, items)
+  if (checked.some(hasUnclearPeriod)) {
+    await ask(deps, { userId: userId, message, type: 'dates', text: DATES_QUESTION })
+    return
+  }
+  await addNewExpenses(deps, { userId: userId, message, items: checked, timezone })
 }
 
 /**
@@ -731,6 +743,10 @@ async function applyEditedMessage(deps: ClockedDeps, message: TelegramMessage, u
   const live = rows
     .filter((row) => row.deletedAt === null)
     .sort((a, b) => a.itemIndex - b.itemIndex)
+  if (rows.length === 0) {
+    await answerEditedQuestion(deps, message, userId)
+    return
+  }
   if (live.length === 0) return
 
   const reply = (text: string) =>
@@ -786,6 +802,27 @@ async function applyEditedMessage(deps: ClockedDeps, message: TelegramMessage, u
     edited.map((row) => row.id),
     messageId,
   )
+}
+
+/**
+ * An edited message that created no expense answers the open currency or dates question asked about
+ * it: the edited text is handled as a new message and the question closed. Does nothing without such
+ * a question.
+ * ponytail: the question is matched by the message's send time, as pending requests store no message id; two messages sent in the same second would both match. A column naming the user message if that ever happens.
+ * An edited message with no rows and no open question stays ignored: an old chat message edited into
+ * an expense must not create one, and an answered question's expense is keyed by the reply.
+ */
+async function answerEditedQuestion(deps: ClockedDeps, message: TelegramMessage, userId: number) {
+  const open = await deps.findPendingRequestsForMessage?.({
+    userId,
+    originalSentAt: message.sentAt,
+    at: deps.now(),
+  })
+  if (!open || open.length === 0) return
+  await handleNewMessage(deps, { userId, message, timezone: await deps.getTimezone() })
+  for (const { telegramBotMessageId } of open) {
+    await deps.deletePendingRequest({ telegramBotMessageId, userId })
+  }
 }
 
 /** The expense items of a message, by the simple parser or else the classifier, dated by its original send time; undefined when the classifier fails. */

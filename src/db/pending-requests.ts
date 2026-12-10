@@ -1,4 +1,4 @@
-import { and, desc, eq, gt } from 'drizzle-orm'
+import { and, desc, eq, gt, inArray } from 'drizzle-orm'
 import type { Database } from './client.ts'
 import { pendingRequests } from './schema.ts'
 
@@ -29,6 +29,24 @@ export async function findPendingRequest(
       ),
     )
   return row
+}
+
+/** The user's unexpired currency and dates questions asked about the message sent at `originalSentAt`, as of `at`. */
+export async function findPendingRequestsForMessage(
+  db: Database['db'],
+  query: Pick<PendingRequest, 'userId' | 'originalSentAt'> & { at: Date },
+) {
+  return db
+    .select()
+    .from(pendingRequests)
+    .where(
+      and(
+        eq(pendingRequests.userId, query.userId),
+        eq(pendingRequests.originalSentAt, query.originalSentAt),
+        inArray(pendingRequests.type, ['currency', 'dates']),
+        gt(pendingRequests.expiresAt, query.at),
+      ),
+    )
 }
 
 /** The user's request of any type the bot message asked, expired or not. */
