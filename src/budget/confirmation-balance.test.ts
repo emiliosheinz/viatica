@@ -44,6 +44,17 @@ describe('confirmationBalance', () => {
     ])
   })
 
+  it('gives the new daily limit tomorrow will have when a night is already booked for it', async () => {
+    const night = spend('320.00', '2026-04-16')
+    const booked = deps('15000.00', [spend('4000.00', '2026-04-01', '2026-04-14'), dinner, night])
+
+    expect(await confirmationBalance(booked, [dinner], april15)).toEqual([
+      'Limite de hoje excedido em R$ 332,50',
+      'Restam no mês: R$ 9.680,00',
+      'Novo limite diário até o fim do mês: R$ 666,66',
+    ])
+  })
+
   it('leaves out the excess after a deletion', async () => {
     expect(await confirmationBalance(overspent, [], april15)).toEqual([
       'Restam no mês: R$ 10.000,00',

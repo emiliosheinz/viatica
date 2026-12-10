@@ -135,9 +135,10 @@ export async function confirmationBalance(
     : [monthLine(monthLeft)]
   const daysAfterToday = daysInMonth(today) - Number(today.slice(8))
   if (daysAfterToday > 0 && monthLeft >= 0) {
-    lines.push(
-      `Novo limite diário até o fim do mês: ${reais(Math.floor(monthLeft / daysAfterToday))}`,
-    )
+    // Tomorrow's own limit, so the figure matches what the bot reports tomorrow.
+    const tomorrow = `${today.slice(0, 8)}${String(Number(today.slice(8)) + 1).padStart(2, '0')}`
+    const next = await balanceOn(deps, tomorrow)
+    if (next) lines.push(`Novo limite diário até o fim do mês: ${reais(next.day.dailyLimit)}`)
   }
   return lines
 }
