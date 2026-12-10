@@ -29,6 +29,8 @@ export function timezoneSetReply(timezone: string, now: Date) {
 
 export const CURRENCY_QUESTION = 'Qual moeda? Reais, euros, dólares…'
 
+export const DATES_QUESTION = 'Quais datas? Ex.: 20/04 a 20/05'
+
 const money = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
 /** A decimal string in Brazilian notation ('15000.5' -> '15.000,50'). */
