@@ -24,6 +24,7 @@ import {
 import {
   createPendingRequest,
   deletePendingRequest,
+  deletePendingRequestsOfType,
   findLatestPendingRequest,
   findPendingRequest,
 } from './db/pending-requests.ts'
@@ -78,6 +79,7 @@ const handleMessage = createHandleMessage({
   findPendingRequest: (query) => findPendingRequest(db, query),
   findLatestPendingRequest: (query) => findLatestPendingRequest(db, query),
   deletePendingRequest: (id) => deletePendingRequest(db, id),
+  deletePendingRequestsOfType: (query) => deletePendingRequestsOfType(db, query),
   sendMessage: telegram.sendMessage,
   convert: (amount, currency, day) =>
     convertToBrl(

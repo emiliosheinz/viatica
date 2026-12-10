@@ -75,7 +75,7 @@ Each message is classified into a typed action (intent): ADD_EXPENSE, EDIT_EXPEN
  
 - Same identification logic as FR3.
 - Soft delete, preserving history.
-- Confirmation required before deleting. A reply to the question, or a plain "sim"/"não" while the author's question is still open, answers it.
+- Confirmation required before deleting. A reply to the question answers it. A plain "sim"/"não" answers only when the author's latest open question is that delete question and it was asked within the last 2 minutes. Asking a new delete question replaces the author's older ones. A plain number answers a "which expense" question the same way, and a number out of range is asked again. The reply names what was deleted.
  
 ### FR5 — Monthly budgets with effective dates
  

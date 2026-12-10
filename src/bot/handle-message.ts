@@ -35,9 +35,11 @@ import {
   AMOUNT_MISSING,
   CURRENCY_QUESTION,
   chooseExpenseQuestion,
+  chooseOutOfRange,
   DATES_NOT_UNDERSTOOD,
   DATES_QUESTION,
   DELETE_ANSWER_UNCLEAR,
+  deletedLine,
   deleteQuestion,
   EDIT_NOT_APPLIED,
   EXPENSE_DELETED,
@@ -87,10 +89,12 @@ type Deps = AddExpensesDeps & {
   findPendingRequest: (
     query: Pick<PendingRequest, 'telegramBotMessageId' | 'userId' | 'type'> & { at: Date },
   ) => Promise<PendingRequest | undefined>
-  /** Unwired, a plain 'sim' or 'não' does not answer a delete question; only a reply to it does. */
+  /** Unwired, a plain 'sim', 'não' or number does not answer a question; only a reply to it does. Omitting the type finds the latest of any type. */
   findLatestPendingRequest?: (
-    query: Pick<PendingRequest, 'userId' | 'type'> & { at: Date },
+    query: Pick<PendingRequest, 'userId'> & Partial<Pick<PendingRequest, 'type'>> & { at: Date },
   ) => Promise<PendingRequest | undefined>
+  /** Closes the author's open requests of a type. Unwired, older delete questions stay answerable by reply. */
+  deletePendingRequestsOfType?: (query: Pick<PendingRequest, 'userId' | 'type'>) => Promise<void>
   deletePendingRequest: (
     query: Pick<PendingRequest, 'telegramBotMessageId' | 'userId'>,
   ) => Promise<void>
@@ -111,6 +115,24 @@ type Deps = AddExpensesDeps & {
 type ClockedDeps = Deps & { now: () => Date }
 
 const PENDING_REQUEST_TTL_MS = 10 * 60 * 1000
+/** How long after being asked a plain (non-reply) answer still counts for a question. */
+const PLAIN_ANSWER_WINDOW_MS = 2 * 60 * 1000
+
+/**
+ * The author's latest open request when it is of this type and was asked within the plain-answer
+ * window of the message; a plain answer never reaches past another request or a stale question.
+ */
+async function findPlainAnswerTarget(
+  deps: ClockedDeps,
+  input: { userId: number; message: TelegramMessage; type: PendingRequest['type'] },
+) {
+  const { userId, message, type } = input
+  const latest = await deps.findLatestPendingRequest?.({ userId, at: message.sentAt })
+  if (latest?.type !== type) return undefined
+  if (message.sentAt.getTime() - latest.createdAt.getTime() > PLAIN_ANSWER_WINDOW_MS)
+    return undefined
+  return latest
+}
 
 /**
  * Routes one incoming message: stored rows are only re-confirmed, a reply naming a currency or dates answers the
@@ -497,17 +519,28 @@ async function answerChooseQuestion(
 ) {
   const { userId, message, timezone } = input
   const choice = /^\s*(\d{1,2})\s*$/.exec(message.text)?.[1]
-  if (message.replyToMessageId === undefined || !choice || !deps.findLiveExpensesByIds) return false
-  const question = { telegramBotMessageId: message.replyToMessageId, userId }
-  const request = await deps.findPendingRequest({
-    ...question,
-    type: 'choose_expense',
-    at: message.sentAt,
-  })
+  if (!choice || !deps.findLiveExpensesByIds) return false
+  const request =
+    message.replyToMessageId !== undefined
+      ? await deps.findPendingRequest({
+          telegramBotMessageId: message.replyToMessageId,
+          userId,
+          type: 'choose_expense',
+          at: message.sentAt,
+        })
+      : await findPlainAnswerTarget(deps, { userId, message, type: 'choose_expense' })
   if (!request) return false
+  const question = { telegramBotMessageId: request.telegramBotMessageId, userId }
   const payload = choosePayloadSchema.parse(request.payload)
   const id = payload.candidateIds[Number(choice) - 1]
-  if (id === undefined) return false
+  if (id === undefined) {
+    await deps.sendMessage({
+      chatId: message.chatId,
+      text: chooseOutOfRange(payload.candidateIds.length),
+      replyToMessageId: message.messageId,
+    })
+    return true
+  }
 
   const candidates = await deps.findLiveExpensesByIds([id])
   const action: ExpenseAction =
@@ -617,11 +650,7 @@ async function answerDeleteQuestion(
           at: message.sentAt,
         })
       : answer !== undefined
-        ? await deps.findLatestPendingRequest?.({
-            userId,
-            type: 'confirm_delete',
-            at: message.sentAt,
-          })
+        ? await findPlainAnswerTarget(deps, { userId, message, type: 'confirm_delete' })
         : undefined
   if (!request) return false
   const question = { telegramBotMessageId: request.telegramBotMessageId, userId }
@@ -640,11 +669,11 @@ async function answerDeleteQuestion(
       deps.sendMessage({ chatId: message.chatId, text, replyToMessageId: message.messageId })
     if (answer) {
       const { expenseIds } = deletePayloadSchema.parse(request.payload)
+      const rows = (await deps.findLiveExpensesByIds?.(expenseIds)) ?? []
       await deps.softDeleteExpenses(expenseIds)
+      const head = rows.length > 0 ? rows.map(deletedLine) : [EXPENSE_DELETED]
       await reply(
-        deps.balanceLines
-          ? [EXPENSE_DELETED, ...(await deps.balanceLines([]))].join('\n')
-          : EXPENSE_DELETED,
+        (deps.balanceLines ? [...head, ...(await deps.balanceLines([]))] : head).join('\n'),
       )
     } else {
       await reply(EXPENSE_KEPT)
@@ -769,6 +798,8 @@ async function ask(
   },
 ) {
   const { userId, message, type, text, original, payload } = input
+  // A plain 'sim' must never be able to pick between delete questions, so only the newest stays open.
+  if (type === 'confirm_delete') await deps.deletePendingRequestsOfType?.({ userId, type })
   const { messageId } = await deps.sendMessage({
     chatId: message.chatId,
     text,

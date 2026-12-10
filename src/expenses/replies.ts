@@ -122,6 +122,16 @@ export const DELETE_ANSWER_UNCLEAR = 'Responda sim ou não.'
 
 export const EXPENSE_DELETED = 'Gasto apagado.'
 
+/** 'Apagado: lanche (R$ 15,00)'. */
+export function deletedLine(
+  row: Pick<ReplyRow, 'originalAmount' | 'originalCurrency' | 'description'>,
+) {
+  return `Apagado: ${row.description} (${amountLabel(row)})`
+}
+
+/** Asks again for a number within the choices of a 'which expense' question. */
+export const chooseOutOfRange = (count: number) => `Responda com um número de 1 a ${count}.`
+
 export const EXPENSE_KEPT = 'Ok, o gasto foi mantido.'
 
 export const EXPENSE_NOT_FOUND = 'Não encontrei esse gasto entre os seus últimos.'

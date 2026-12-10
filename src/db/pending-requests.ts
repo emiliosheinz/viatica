@@ -31,10 +31,10 @@ export async function findPendingRequest(
   return row
 }
 
-/** The user's most recent unexpired request of this type, or undefined when there is none at `at`. */
+/** The user's most recent unexpired request of this type (of any type when omitted), or undefined when there is none at `at`. */
 export async function findLatestPendingRequest(
   db: Database['db'],
-  query: Pick<PendingRequest, 'userId' | 'type'> & { at: Date },
+  query: Pick<PendingRequest, 'userId'> & Partial<Pick<PendingRequest, 'type'>> & { at: Date },
 ) {
   const [row] = await db
     .select()
@@ -42,7 +42,7 @@ export async function findLatestPendingRequest(
     .where(
       and(
         eq(pendingRequests.userId, query.userId),
-        eq(pendingRequests.type, query.type),
+        query.type === undefined ? undefined : eq(pendingRequests.type, query.type),
         gt(pendingRequests.expiresAt, query.at),
       ),
     )
@@ -64,4 +64,14 @@ export async function deletePendingRequest(
         eq(pendingRequests.userId, query.userId),
       ),
     )
+}
+
+/** Closes every request of this type the user has open, expired or not. */
+export async function deletePendingRequestsOfType(
+  db: Database['db'],
+  query: Pick<PendingRequest, 'userId' | 'type'>,
+) {
+  await db
+    .delete(pendingRequests)
+    .where(and(eq(pendingRequests.userId, query.userId), eq(pendingRequests.type, query.type)))
 }
