@@ -678,7 +678,6 @@ describe('answering the currency question', () => {
   it.each([
     ['a message that replies to nothing', 'euros', undefined],
     ['a reply to another message', 'euros', 778],
-    ['a reply naming no currency', 'pesos', 777],
     ['a reply with an amount of its own', 'paguei 5 euros', 777],
   ])('does not consume the question for %s', async (_case, text, replyTo) => {
     const s = setup({ pending: question, classification: { intent: 'NONE', items: [] } })

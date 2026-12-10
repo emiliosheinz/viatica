@@ -34,6 +34,7 @@ import {
 } from '../expenses/parse-simple.ts'
 import {
   AMOUNT_MISSING,
+  CURRENCY_NOT_UNDERSTOOD,
   CURRENCY_QUESTION,
   chooseExpenseQuestion,
   chooseOutOfRange,
@@ -50,6 +51,8 @@ import {
   HELP,
   latestExpensesReply,
   NEW_EXPENSE_MONTH_CLOSED,
+  QUESTION_EXPIRED,
+  REQUEST_EXPIRED,
   TIMEZONE_NOT_RECOGNIZED,
   timezoneSetReply,
 } from '../expenses/replies.ts'
@@ -99,6 +102,10 @@ type Deps = AddExpensesDeps & {
   deletePendingRequest: (
     query: Pick<PendingRequest, 'telegramBotMessageId' | 'userId'>,
   ) => Promise<void>
+  /** The user's request of any type a bot message asked, expired or not. Unwired, a late reply is handled as a new message. */
+  findAnyPendingRequest?: (
+    query: Pick<PendingRequest, 'telegramBotMessageId' | 'userId'>,
+  ) => Promise<PendingRequest | undefined>
   /** Today's and the month's balance; null when the month has no budget. Unwired, GET_BALANCE is ignored. */
   getBalance?: () => Promise<Balance | null>
   /** A whole month's balance; null when it has no budget. Unwired, another month's balance is declined. */
@@ -170,6 +177,8 @@ export function createHandleMessage({
       }
       return
     }
+
+    if (await rejectExpiredAnswer(deps, { userId: user.id, message })) return
 
     const timezone = await deps.getTimezone()
     if (await answerCurrencyQuestion(deps, { userId: user.id, message, timezone })) return
@@ -851,7 +860,17 @@ async function answerCurrencyQuestion(
   input: { userId: number; message: TelegramMessage; timezone: string },
 ) {
   const currency = parseCurrencyReply(input.message.text)
-  if (!currency) return false
+  // A reply without digits that names no known currency ('pesos argentinos') is left to the classifier.
+  if (!currency && /\d/.test(input.message.text)) return false
+  if (!currency) {
+    return completeQuestion(deps, {
+      ...input,
+      type: 'currency',
+      followUp: input.message.text.trim(),
+      reclassify: true,
+      fill: () => (items) => items,
+    })
+  }
   return completeQuestion(deps, {
     ...input,
     type: 'currency',
@@ -893,6 +912,29 @@ async function answerDatesQuestion(
   })
 }
 
+/** Tells the author replying to a question that has expired (of any type) so, and closes it. Returns true when it did. */
+async function rejectExpiredAnswer(
+  deps: Deps,
+  input: { userId: number; message: TelegramMessage },
+) {
+  const { userId, message } = input
+  if (message.replyToMessageId === undefined || !deps.findAnyPendingRequest) return false
+  // A reply with an amount ('táxi 30 reais') is an expense of its own, not a late answer.
+  const { text, sentAt } = message
+  if (/\d/.test(text) && !/^\s*\d{1,2}\s*$/.test(text) && !answeredType(text, sentAt)) return false
+  const question = { telegramBotMessageId: message.replyToMessageId, userId }
+  const request = await deps.findAnyPendingRequest(question)
+  if (!request || request.expiresAt > message.sentAt) return false
+  const asksForExpense = request.type === 'currency' || request.type === 'dates'
+  await deps.sendMessage({
+    chatId: message.chatId,
+    text: asksForExpense ? QUESTION_EXPIRED : REQUEST_EXPIRED,
+    replyToMessageId: message.messageId,
+  })
+  await deps.deletePendingRequest(question)
+  return true
+}
+
 /** Tells the author of an open dates question that their reply was not read as dates; the question stays open for another reply. */
 async function rejectDatesAnswer(deps: Deps, input: { userId: number; message: TelegramMessage }) {
   const { userId, message } = input
@@ -927,10 +969,12 @@ async function completeQuestion(
     type: PendingRequest['type']
     /** A currency answer that leaves a period unclear asks for the dates instead of saving; the ISO code is added to the original text. */
     followUp?: string
+    /** The reply is no known currency word: the original text with the reply appended is re-classified, and a currency it still lacks leaves the question open. */
+    reclassify?: boolean
     fill: (request: PendingRequest) => ((items: ExpenseItem[]) => ExpenseItem[]) | undefined
   },
 ) {
-  const { userId, message, timezone, type, fill, followUp } = input
+  const { userId, message, timezone, type, fill, followUp, reclassify } = input
   if (message.replyToMessageId === undefined) return false
   const request = await deps.findPendingRequest({
     telegramBotMessageId: message.replyToMessageId,
@@ -945,14 +989,26 @@ async function completeQuestion(
   const { originalSentAt } = request
   // The request stays open when the classifier is down, so another reply can still complete it.
   const classification = await classifyOrLog(deps, {
-    text: request.originalMessage,
+    text: reclassify
+      ? `${request.originalMessage} (${message.text.trim()})`
+      : request.originalMessage,
     timezone,
     now: originalSentAt,
   })
   if (!classification) return true
+  const notUnderstood = async () => {
+    await deps.sendMessage({
+      chatId: message.chatId,
+      text: CURRENCY_NOT_UNDERSTOOD,
+      replyToMessageId: message.messageId,
+    })
+    return true
+  }
+  if (reclassify && classification.intent !== 'ADD_EXPENSE') return notUnderstood()
   if (classification.intent === 'ADD_EXPENSE') {
     const stated = withAmounts(classification.items)
     const items = stated && complete(stated)
+    if (reclassify && items?.some((item) => item.currency === null)) return notUnderstood()
     if (!items) {
       await deps.sendMessage({
         chatId: message.chatId,

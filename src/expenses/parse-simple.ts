@@ -25,6 +25,11 @@ export const CURRENCY_ALIASES: Record<string, string> = {
   libras: 'GBP',
   pound: 'GBP',
   pounds: 'GBP',
+  iene: 'JPY',
+  ienes: 'JPY',
+  yen: 'JPY',
+  dong: 'VND',
+  baht: 'THB',
 }
 
 /** The ISO code a word names ('Reais', 'dólares', '€'), or undefined when it names none. */

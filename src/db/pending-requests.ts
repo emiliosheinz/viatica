@@ -31,6 +31,23 @@ export async function findPendingRequest(
   return row
 }
 
+/** The user's request of any type the bot message asked, expired or not. */
+export async function findAnyPendingRequest(
+  db: Database['db'],
+  query: Pick<PendingRequest, 'telegramBotMessageId' | 'userId'>,
+) {
+  const [row] = await db
+    .select()
+    .from(pendingRequests)
+    .where(
+      and(
+        eq(pendingRequests.telegramBotMessageId, query.telegramBotMessageId),
+        eq(pendingRequests.userId, query.userId),
+      ),
+    )
+  return row
+}
+
 /** The user's most recent unexpired request of this type (of any type when omitted), or undefined when there is none at `at`. */
 export async function findLatestPendingRequest(
   db: Database['db'],

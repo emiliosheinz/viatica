@@ -5,7 +5,9 @@ import { runMigrations } from '../../src/db/migrate.ts'
 import {
   createPendingRequest,
   deletePendingRequestsOfType,
+  findAnyPendingRequest,
   findLatestPendingRequest,
+  findPendingRequest,
 } from '../../src/db/pending-requests.ts'
 import { users } from '../../src/db/schema.ts'
 import { parseEnv } from '../../src/env.ts'
@@ -81,5 +83,26 @@ describe('findLatestPendingRequest without a type', () => {
     const row = await findLatestPendingRequest(db, { userId, at })
 
     expect(row?.telegramBotMessageId).toBe(9_000_000_532)
+  })
+})
+
+describe('findAnyPendingRequest', () => {
+  it('finds the request of the bot message even when it has expired, only for its owner', async () => {
+    await createPendingRequest(db, request(userId, 'currency', 9_000_000_541))
+
+    expect(
+      (await findAnyPendingRequest(db, { userId, telegramBotMessageId: 9_000_000_541 }))?.type,
+    ).toBe('currency')
+    expect(
+      await findAnyPendingRequest(db, { userId: otherUserId, telegramBotMessageId: 9_000_000_541 }),
+    ).toBeUndefined()
+    expect(
+      await findPendingRequest(db, {
+        userId,
+        type: 'currency',
+        telegramBotMessageId: 9_000_000_541,
+        at: new Date(expiresAt.getTime() + 1),
+      }),
+    ).toBeUndefined()
   })
 })

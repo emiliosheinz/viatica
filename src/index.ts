@@ -25,6 +25,7 @@ import {
   createPendingRequest,
   deletePendingRequest,
   deletePendingRequestsOfType,
+  findAnyPendingRequest,
   findLatestPendingRequest,
   findPendingRequest,
 } from './db/pending-requests.ts'
@@ -77,6 +78,7 @@ const handleMessage = createHandleMessage({
   findGroupLatestExpenses: () => findLatestExpenses(db, undefined, LATEST_EXPENSES_SHOWN),
   createPendingRequest: (row) => createPendingRequest(db, row),
   findPendingRequest: (query) => findPendingRequest(db, query),
+  findAnyPendingRequest: (query) => findAnyPendingRequest(db, query),
   findLatestPendingRequest: (query) => findLatestPendingRequest(db, query),
   deletePendingRequest: (id) => deletePendingRequest(db, id),
   deletePendingRequestsOfType: (query) => deletePendingRequestsOfType(db, query),

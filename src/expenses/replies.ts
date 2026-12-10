@@ -41,6 +41,13 @@ export function timezoneSetReply(timezone: string, now: Date) {
 
 export const CURRENCY_QUESTION = 'Qual moeda? Reais, euros, dólares…'
 
+export const CURRENCY_NOT_UNDERSTOOD =
+  'Não entendi a moeda. Responda com o nome ou o código, ex.: pesos argentinos ou ARS.'
+
+export const QUESTION_EXPIRED = 'Essa pergunta expirou. Envie o gasto de novo, ex.: táxi 30 reais.'
+
+export const REQUEST_EXPIRED = 'Essa pergunta expirou. Envie o pedido de novo.'
+
 export const DATES_QUESTION = 'Quais datas? Ex.: 20/04 a 20/05'
 
 export const DATES_NOT_UNDERSTOOD = 'Não entendi as datas. Ex.: 20/04 a 20/05'
