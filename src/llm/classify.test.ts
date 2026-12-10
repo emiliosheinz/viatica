@@ -174,8 +174,8 @@ describe('classify usage periods', () => {
         category: 'lodging',
         description: 'Airbnb',
         date: null,
-        usageStart: '2026-04-20',
-        usageEnd: '2026-05-20',
+        usageStart: '2027-04-20',
+        usageEnd: '2027-05-20',
         periodVague: false,
       },
     ],
@@ -185,6 +185,74 @@ describe('classify usage periods', () => {
     const { classify } = createClassifier({ primary: answering(stay), fallback: answering(help) })
 
     await expect(classify(input)).resolves.toEqual(stay)
+  })
+
+  const staying = (usageStart: string, usageEnd: string): Classification => ({
+    ...stay,
+    items: [{ ...stay.items[0], usageStart, usageEnd } as Classification['items'][number]],
+  })
+
+  it('moves a yearless period the model put in a closed month to the next year', async () => {
+    const { classify } = createClassifier({
+      primary: answering(staying('2026-02-14', '2026-03-14')),
+      fallback: answering(help),
+    })
+
+    await expect(
+      classify({ ...input, text: 'airbnb 5588 reais de 14/02 até 14/03' }),
+    ).resolves.toEqual(staying('2027-02-14', '2027-03-14'))
+  })
+
+  it('moves the period when the amount looks like a year', async () => {
+    const { classify } = createClassifier({
+      primary: answering(staying('2026-02-14', '2026-03-14')),
+      fallback: answering(help),
+    })
+
+    await expect(
+      classify({ ...input, text: 'um airbnb de 2000 reais de 14/02 a 14/03' }),
+    ).resolves.toEqual(staying('2027-02-14', '2027-03-14'))
+  })
+
+  it('moves a period without an end, leaving the end out', async () => {
+    const edit: Classification = {
+      intent: 'EDIT_EXPENSE',
+      items: [],
+      changes: { usageStart: '2026-02-14' },
+    }
+    const { classify } = createClassifier({ primary: answering(edit), fallback: answering(help) })
+
+    await expect(classify({ ...input, text: 'o voo era 14/02' })).resolves.toEqual({
+      ...edit,
+      changes: { usageStart: '2027-02-14' },
+    })
+  })
+
+  it('moves a yearless edit period in a closed month to the next year', async () => {
+    const edit: Classification = {
+      intent: 'EDIT_EXPENSE',
+      items: [],
+      changes: { usageStart: '2026-02-14', usageEnd: '2026-03-14' },
+    }
+    const { classify } = createClassifier({ primary: answering(edit), fallback: answering(help) })
+
+    await expect(classify({ ...input, text: 'era de 14/02 até 14/03' })).resolves.toEqual({
+      ...edit,
+      changes: { usageStart: '2027-02-14', usageEnd: '2027-03-14' },
+    })
+  })
+
+  it.each([
+    ['a recent day of a closed month', 'airbnb de 05/11 a 07/11', '2026-11-05', '2026-11-07'],
+    ['a period of this month', 'airbnb de 01/12 a 03/12', '2026-12-01', '2026-12-03'],
+    ['a stated year', 'airbnb de 14/02/26 a 14/03/26', '2026-02-14', '2026-03-14'],
+    ['a stated year in full', 'airbnb de 14 a 20 de fevereiro de 2026', '2026-02-14', '2026-02-20'],
+    ['a stated year in words', 'airbnb em fevereiro do ano passado', '2026-02-14', '2026-03-14'],
+  ])('keeps the period of %s', async (_case, text, usageStart, usageEnd) => {
+    const period = staying(usageStart, usageEnd)
+    const { classify } = createClassifier({ primary: answering(period), fallback: answering(help) })
+
+    await expect(classify({ ...input, text })).resolves.toEqual(period)
   })
 
   it('uses the fallback when a usage day is not YYYY-MM-DD', async () => {

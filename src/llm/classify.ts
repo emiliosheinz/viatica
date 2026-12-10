@@ -2,7 +2,7 @@ import { generateText, type LanguageModel, Output } from 'ai'
 import { z } from 'zod'
 import { CATEGORIES } from '../expenses/categories.ts'
 import { durationSchema } from '../expenses/stay.ts'
-import { localDay } from '../time/timezone.ts'
+import { localDay, monthOf } from '../time/timezone.ts'
 
 export const INTENTS = [
   'ADD_EXPENSE',
@@ -247,16 +247,66 @@ export function createClassifier({
 
   return {
     async classify(input: ClassifyInput): Promise<Classification> {
+      let output: Classification
       try {
-        return await run(primary, input)
+        output = await run(primary, input)
       } catch (error) {
         // Name and message only: a schema failure carries the model's raw text, which quotes the message.
         const reason = error instanceof Error ? `${error.name}: ${error.message}` : String(error)
         console.error(`classify: primary model failed, trying the fallback (${reason})`)
-        return run(fallback, input)
+        output = await run(fallback, input)
       }
+      return withUpcomingPeriods(output, input)
     },
   }
+}
+
+/**
+ * Whether the text writes the year of `day` ('2026', '14/02/26') or says 'ano passado'/'last year'.
+ * ponytail: an amount equal to that year ('2026 reais') also counts; any other amount does not.
+ */
+function statesYear(text: string, day: string) {
+  const year = day.slice(0, 4)
+  return new RegExp(
+    String.raw`(?<!\d)${year}(?!\d)|\d/\d{1,2}/${year.slice(2)}(?!\d)|\bano passado\b|\blast year\b`,
+    'i',
+  ).test(text)
+}
+
+/**
+ * Models often put a yearless period in Today's year even when that lands in a closed month ('14/02 a
+ * 14/03' sent in December). Such a period moves to the next year when that occurrence is closer to
+ * Today, so a stay booked ahead is saved and a late log of last month is still refused as closed.
+ */
+function withUpcomingPeriods(output: Classification, { text, now, timezone }: ClassifyInput) {
+  const today = localDay(now, timezone)
+  const upcoming = <T extends { usageStart?: string | null; usageEnd?: string | null }>(
+    period: T,
+  ): T => {
+    const { usageStart, usageEnd } = period
+    if (!usageStart || monthOf(usageStart) >= monthOf(today)) return period
+    if (statesYear(text, usageStart)) return period
+    const start = nextYear(usageStart)
+    const end = usageEnd ? nextYear(usageEnd) : undefined
+    if (!start || (usageEnd && !end)) return period
+    if (dayDistance(start, today) >= dayDistance(usageStart, today)) return period
+    return { ...period, usageStart: start, ...(end ? { usageEnd: end } : {}) }
+  }
+  return {
+    ...output,
+    items: output.items.map(upcoming),
+    ...(output.changes ? { changes: upcoming(output.changes) } : {}),
+  }
+}
+
+/** The same day one year later, or undefined when that year lacks it (29/02). */
+function nextYear(day: string) {
+  const next = `${Number(day.slice(0, 4)) + 1}${day.slice(4)}`
+  return z.iso.date().safeParse(next).success ? next : undefined
+}
+
+function dayDistance(a: string, b: string) {
+  return Math.abs(Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`))
 }
 
 function weekday(instant: Date, timezone: string) {
