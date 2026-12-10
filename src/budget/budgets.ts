@@ -16,6 +16,8 @@ export function budgetStart(today: string, month: number | null, year: number | 
 export const BUDGET_NOT_IN_REAIS =
   'O orçamento é sempre em reais. Envie o valor em reais, por exemplo: orçamento de 15 mil reais.'
 
+export const BUDGET_NOT_POSITIVE = 'O orçamento precisa ser maior que zero.'
+
 const monthName = new Intl.DateTimeFormat('pt-BR', {
   month: 'long',
   year: 'numeric',

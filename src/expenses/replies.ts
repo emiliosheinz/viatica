@@ -55,6 +55,12 @@ export const DATES_NOT_UNDERSTOOD = 'Não entendi as datas. Ex.: 20/04 a 20/05'
 export const AMOUNT_MISSING =
   'Faltou o valor. Envie o gasto de novo com o valor, ex.: uber 25 reais.'
 
+export const AMOUNT_NOT_POSITIVE = 'O valor precisa ser maior que zero.'
+
+export const AMOUNT_NEGATIVE = `${AMOUNT_NOT_POSITIVE} Para um reembolso, responda à confirmação do gasto com o valor devolvido.`
+
+export const NOT_UNDERSTOOD = 'Não entendi. Pode reformular? Envie /help para ver exemplos.'
+
 const money = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
 /** A decimal string in Brazilian notation ('15000.5' -> '15.000,50'). */

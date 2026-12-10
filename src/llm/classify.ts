@@ -44,8 +44,9 @@ const classificationSchema = z
     items: z.array(
       z.object({
         // Whole cents up to the simple parser's cap, so the amount stores exactly as numeric(14, 2).
-        // Null when the message states none, so the model never has to invent one.
-        amount: z.number().positive().max(999_999_999.99).multipleOf(0.01).nullable(),
+        // Null when the message states none, so the model never has to invent one. Zero and negative
+        // pass so the handler can answer them instead of the model failing the schema.
+        amount: z.number().min(-999_999_999.99).max(999_999_999.99).multipleOf(0.01).nullable(),
         currency: z
           .string()
           .regex(/^[A-Z]{3}$/)
@@ -68,7 +69,7 @@ const classificationSchema = z
     // Optional so replies for other intents may leave it out.
     budget: z
       .object({
-        amount: z.number().positive().max(999_999_999.99).multipleOf(0.01),
+        amount: z.number().min(0).max(999_999_999.99).multipleOf(0.01),
         currency: z
           .string()
           .regex(/^[A-Z]{3}$/)
@@ -150,7 +151,7 @@ Intents:
 - NONE: anything else.
 
 items is empty unless the intent is ADD_EXPENSE. For each item:
-- amount: the number spent, greater than zero, with at most two decimals. null when the message states no amount ('took an uber'). Never guess it.
+- amount: the number as stated, with at most two decimals, including 0 or a negative sign when the message writes them. null when the message states no amount ('took an uber'), and only then. Never guess it.
 - currency: the ISO 4217 code only when the message states it ('reais' is BRL, '€' is EUR, 'US$', 'U$' or 'dólares' is USD, '£' or 'libras' is GBP). A currency symbol or name counts wherever it sits in the message ('US$ 12', '12 US$', '6 libras'). When no currency is stated, or only a bare '$' which many currencies use (ARS, CLP, COP, MXN, UYU, USD), use null. Never guess it.
 - category: one of ${CATEGORIES.join(', ')}. Use other when in doubt.
 - description: a few words from the message describing the item, in the message's language.
@@ -163,7 +164,7 @@ items is empty unless the intent is ADD_EXPENSE. For each item:
 timezone is null unless the intent is SET_TIMEZONE. Then it is the IANA name for the place or zone the message gives ('Lisbon' is Europe/Lisbon, 'Bogotá' is America/Bogota). For a country with several zones, use the zone of its capital.
 
 budget is null unless the intent is SET_BUDGET. Then:
-- amount: the monthly amount ('15 mil' is 15000), greater than zero, with at most two decimals.
+- amount: the monthly amount ('15 mil' is 15000), with at most two decimals; 0 when the message says zero.
 - currency: the ISO 4217 code only when the message states it, else null.
 - month: 1 to 12 when the message names the month the budget starts ('from January on' is 1), else null.
 - year: only when the message states the year, else null. Never infer it.

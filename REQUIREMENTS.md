@@ -48,11 +48,12 @@ The name comes from the Latin *viaticum*: the money and provisions a traveler ca
  
 ### FR1 — Intent classification
  
-Each message is classified into a typed action (intent): ADD_EXPENSE, EDIT_EXPENSE, DELETE_EXPENSE, SET_BUDGET, SET_TIMEZONE, GET_BALANCE, GET_SUMMARY, LIST_EXPENSES and HELP. Messages that don't fit are ignored or answered with help.
+Each message is classified into a typed action (intent): ADD_EXPENSE, EDIT_EXPENSE, DELETE_EXPENSE, SET_BUDGET, SET_TIMEZONE, GET_BALANCE, GET_SUMMARY, LIST_EXPENSES and HELP. Messages that don't fit are ignored or answered with help. When the classifier fails on a new message, the bot replies that it did not understand and points to /help.
  
 ### FR2 — Add expense
  
 - Extract amount, currency, category, description, author and date (default: now). If the message has no currency, nothing is saved: the bot asks for the currency by replying to the message (e.g., "Which currency? Reais, euros, dollars…"). The answer only counts as a reply to the bot's question, sent within 10 minutes; then the expense is recorded. The answer may name any currency (e.g., "pesos argentinos", "ARS"); one the bot cannot read is answered with a request for the name or code, and the question stays open. After 10 minutes the request expires and the message is discarded; a late reply to the question is told the question expired.
+- A zero or negative amount saves nothing and gets a reply that the amount must be above zero; for a negative one the reply points to refunding by replying to the expense's confirmation.
 - A message with several expenses (e.g., "lunch 50 reais and uber 20 reais") creates one expense per item, confirmed together in a single reply.
 - The author is the sender, unless the message says the other user paid (e.g., "Duda paid for dinner, 60 reais"): then that item is recorded under them and its confirmation line ends with "· pago por <name>". The LLM gets the users' stored names and maps nicknames to them; a name that matches no user (ignoring case and accents, on the full stored name or its first word) leaves the sender as author. Questions about the message (currency, dates) are still asked to and answered by the sender.
 - Convert to Brazilian reais (BRL), the base currency, keeping the original amount, the original currency and the rate used.
@@ -82,6 +83,7 @@ Each message is classified into a typed action (intent): ADD_EXPENSE, EDIT_EXPEN
 ### FR5 — Monthly budgets with effective dates
  
 - The user sets a budget and its starting month (e.g., "from January on, our budget is 15 thousand").
+- A zero budget is refused and nothing is saved.
 - The budget applies to every following month until a new budget is set.
 - A month's budget is the most recent record whose effective date starts on or before that month.
 - Changing the budget doesn't rewrite past months: a budget starting before the current month is refused.

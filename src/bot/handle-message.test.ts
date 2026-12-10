@@ -4,7 +4,12 @@ import { BUDGET_NOT_IN_REAIS } from '../budget/budgets.ts'
 import type { NewExpense, StoredExpense } from '../db/expenses.ts'
 import type { NewPendingRequest, PendingRequest } from '../db/pending-requests.ts'
 import { CATEGORY_LABELS_PT } from '../expenses/categories.ts'
-import { CURRENCY_QUESTION, HELP, TIMEZONE_NOT_RECOGNIZED } from '../expenses/replies.ts'
+import {
+  CURRENCY_QUESTION,
+  HELP,
+  NOT_UNDERSTOOD,
+  TIMEZONE_NOT_RECOGNIZED,
+} from '../expenses/replies.ts'
 import type { Conversion } from '../fx/convert.ts'
 import { type Classification, INTENTS } from '../llm/classify.ts'
 import { createHandleMessage } from './handle-message.ts'
@@ -384,7 +389,8 @@ describe('createHandleMessage', () => {
     expect(response.status).toBe(200)
     expect(s.releaseUpdate).not.toHaveBeenCalled()
     expect(s.insertExpenses).not.toHaveBeenCalled()
-    expect(s.sendMessage).not.toHaveBeenCalled()
+    expect(s.sendMessage).toHaveBeenCalledOnce()
+    expect(s.sendMessage.mock.calls[0]?.[0].text).toBe(NOT_UNDERSTOOD)
     expect(error).toHaveBeenCalled()
     expect(JSON.stringify(error.mock.calls)).not.toContain('secret lunch words')
   })

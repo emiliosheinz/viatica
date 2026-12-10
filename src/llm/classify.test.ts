@@ -77,6 +77,18 @@ describe('classify', () => {
     expect(prompt).toContain('Today: 2026-12-09 (Wednesday) in America/Sao_Paulo')
   })
 
+  it.each([0, -40])('accepts an item amount of %s so the handler can answer it', async (amount) => {
+    const out: Classification = {
+      intent: 'ADD_EXPENSE',
+      items: [{ amount, currency: 'BRL', category: 'food', description: 'almoço', date: null }],
+    }
+    const fallback = answering(help)
+    const { classify } = createClassifier({ primary: answering(out), fallback })
+
+    await expect(classify(input)).resolves.toEqual(out)
+    expect(fallback.doGenerateCalls).toHaveLength(0)
+  })
+
   it('uses the fallback once when the primary throws', async () => {
     const primary = failing()
     const fallback = answering(twoExpenses)
@@ -116,8 +128,6 @@ describe('classify', () => {
 
   it.each([
     ['an unknown category', { ...twoExpenses.items[0], category: 'groceries' }],
-    ['a zero amount', { ...twoExpenses.items[0], amount: 0 }],
-    ['a negative amount', { ...twoExpenses.items[0], amount: -5 }],
     ['an amount with fractions of a cent', { ...twoExpenses.items[0], amount: 12.345 }],
     ['an amount above the cap', { ...twoExpenses.items[0], amount: 1_000_000_000 }],
     ['a currency that is not an ISO code', { ...twoExpenses.items[0], currency: 'reais' }],
@@ -242,12 +252,19 @@ describe('classify SET_BUDGET', () => {
     await expect(classify(input)).resolves.toEqual(setBudget)
   })
 
+  it('accepts a zero budget so the handler can answer it', async () => {
+    const zero: Classification = { ...setBudget, budget: { ...budget, amount: 0 } }
+    const { classify } = createClassifier({ primary: answering(zero), fallback: answering(help) })
+
+    await expect(classify(input)).resolves.toEqual(zero)
+  })
+
   it.each([
     ['SET_BUDGET with no budget', { intent: 'SET_BUDGET', items: [] }],
     ['SET_BUDGET with a null budget', { intent: 'SET_BUDGET', items: [], budget: null }],
     ['HELP with a budget', { intent: 'HELP', items: [], budget }],
     ['a month above 12', { ...setBudget, budget: { ...budget, month: 13 } }],
-    ['a zero amount', { ...setBudget, budget: { ...budget, amount: 0 } }],
+    ['a negative amount', { ...setBudget, budget: { ...budget, amount: -1 } }],
     [
       'a currency that is not an ISO code',
       { ...setBudget, budget: { ...budget, currency: 'reais' } },

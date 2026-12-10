@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import {
   BUDGET_NOT_IN_REAIS,
+  BUDGET_NOT_POSITIVE,
   budgetMonthClosedReply,
   budgetSetReply,
   budgetStart,
@@ -39,6 +40,8 @@ import {
 } from '../expenses/parse-simple.ts'
 import {
   AMOUNT_MISSING,
+  AMOUNT_NEGATIVE,
+  AMOUNT_NOT_POSITIVE,
   CURRENCY_NOT_UNDERSTOOD,
   CURRENCY_QUESTION,
   chooseExpenseQuestion,
@@ -58,6 +61,7 @@ import {
   HELP,
   latestExpensesReply,
   NEW_EXPENSE_MONTH_CLOSED,
+  NOT_UNDERSTOOD,
   QUESTION_EXPIRED,
   REQUEST_EXPIRED,
   TIMEZONE_NOT_RECOGNIZED,
@@ -238,7 +242,14 @@ async function handleNewMessage(
           }
         : undefined,
   })
-  if (!classification) return
+  if (!classification) {
+    await deps.sendMessage({
+      chatId: message.chatId,
+      text: NOT_UNDERSTOOD,
+      replyToMessageId: message.messageId,
+    })
+    return
+  }
 
   const action = expenseAction(classification)
   if (action && linked.length > 0) {
@@ -308,6 +319,15 @@ async function handleNewMessage(
   }
   if (classification.intent !== 'ADD_EXPENSE' || classification.items.length === 0) {
     await rejectDatesAnswer(deps, { userId: userId, message })
+    return
+  }
+  const stated = classification.items.flatMap((item) => (item.amount === null ? [] : [item.amount]))
+  if (stated.some((amount) => amount <= 0)) {
+    await deps.sendMessage({
+      chatId: message.chatId,
+      text: stated.some((amount) => amount < 0) ? AMOUNT_NEGATIVE : AMOUNT_NOT_POSITIVE,
+      replyToMessageId: message.messageId,
+    })
     return
   }
   const items = withAmounts(classification.items)
@@ -412,6 +432,10 @@ async function setBudget(
   const { userId, message, timezone, budget } = input
   const reply = (text: string) =>
     deps.sendMessage({ chatId: message.chatId, text, replyToMessageId: message.messageId })
+  if (budget.amount <= 0) {
+    await reply(BUDGET_NOT_POSITIVE)
+    return
+  }
   // A budget with no currency is in reais, the couple's base currency.
   if (budget.currency !== null && budget.currency !== 'BRL') {
     await reply(BUDGET_NOT_IN_REAIS)
@@ -460,9 +484,11 @@ async function balanceAnswer(
   return [...notes, balanceReply(await getBalance())].join('\n')
 }
 
-/** The items when every one states an amount; undefined when any lacks one, so nothing is saved. */
+/** The items when every one states a positive amount; undefined when any lacks one or is not above zero, so nothing is saved. */
 function withAmounts(items: Classification['items']): ExpenseItem[] | undefined {
-  return items.every((item): item is ExpenseItem => item.amount !== null) ? items : undefined
+  return items.every((item): item is ExpenseItem => item.amount !== null && item.amount > 0)
+    ? items
+    : undefined
 }
 
 async function classifyOrLog(
