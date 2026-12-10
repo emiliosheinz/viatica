@@ -122,6 +122,13 @@ export const budgets = pgTable(
   ],
 )
 
+/** Months whose 80% budget alert was already sent; a row is never removed, so an alert is not re-armed. */
+export const budgetAlerts = pgTable('budget_alerts', {
+  // The month's first day ('YYYY-MM-01').
+  month: date().primaryKey(),
+  sentAt: timestamp('sent_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
 export const pendingRequestType = pgEnum('pending_request_type', ['currency', 'dates'])
 
 /** A question the bot asked and is waiting on; a reply to it after expires_at is a new message. */

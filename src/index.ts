@@ -3,7 +3,9 @@ import { createGoogleGenerativeAI } from '@ai-sdk/google'
 import { serve } from '@hono/node-server'
 import { createApp } from './app.ts'
 import { createHandleMessage } from './bot/handle-message.ts'
+import { budgetNotes } from './budget/alerts.ts'
 import { getBalance, getDailyBalance } from './budget/daily-limit.ts'
+import { claimBudgetAlert } from './db/budget-alerts.ts'
 import { getBudgetForMonth, setBudget } from './db/budgets.ts'
 import { createDb } from './db/client.ts'
 import { findRate, saveRates } from './db/exchange-rates.ts'
@@ -79,6 +81,12 @@ const handleMessage = createHandleMessage({
   setBotMessageId: (ids, botMessageId) => setBotMessageId(db, ids, botMessageId),
   getDailyBalance: () => getDailyBalance(balanceDeps, new Date()),
   getBalance: () => getBalance(balanceDeps, new Date()),
+  budgetNotes: (rows) =>
+    budgetNotes(
+      { ...balanceDeps, claimBudgetAlert: (monthStart) => claimBudgetAlert(db, monthStart) },
+      rows,
+      new Date(),
+    ),
 })
 const app = createApp({
   pingDb: database.ping,

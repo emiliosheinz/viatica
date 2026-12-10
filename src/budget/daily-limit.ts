@@ -1,14 +1,9 @@
 import { formatAmount } from '../expenses/replies.ts'
-import { daysInMonth, localDay, monthOf } from '../time/timezone.ts'
+import { daysInMonth, localDay, monthBounds, monthOf } from '../time/timezone.ts'
 import { type Allocatable, allocate, toCents } from './allocation.ts'
 
 /** What can still be spent today, in integer cents; leftToday is negative when today is overspent. */
 export type DailyBalance = { dailyLimit: number; spentToday: number; leftToday: number }
-
-const monthBounds = (today: string) => ({
-  monthStart: `${monthOf(today)}-01`,
-  monthEnd: `${monthOf(today)}-${String(daysInMonth(today)).padStart(2, '0')}`,
-})
 
 /**
  * The month budget minus everything allocated to the month on other days, spread over the days from
@@ -20,7 +15,7 @@ export function computeDailyBalance(input: {
   today: string
 }): DailyBalance {
   const { budget, expenses, today } = input
-  const { monthStart, monthEnd } = monthBounds(today)
+  const { monthStart, monthEnd } = monthBounds(monthOf(today))
   const sum = (from: string, to: string) =>
     expenses.reduce((total, expense) => total + allocate(expense, from, to), 0)
   const spentToday = sum(today, today)
@@ -30,7 +25,8 @@ export function computeDailyBalance(input: {
   return { dailyLimit, spentToday, leftToday: dailyLimit - spentToday }
 }
 
-const reais = (cents: number) => `R$ ${formatAmount((Math.abs(cents) / 100).toFixed(2))}`
+/** 'R$ 1.234,50' for cents; the sign is dropped. */
+export const reais = (cents: number) => `R$ ${formatAmount((Math.abs(cents) / 100).toFixed(2))}`
 
 /** The confirmation's balance line; null means no budget is set for the month. */
 export function balanceLine(balance: DailyBalance | null) {
@@ -53,7 +49,7 @@ export type Balance = { day: DailyBalance; monthLeft: number }
 /** The balance of the local day `now` falls on, or null when that month has no budget. */
 export async function getBalance(deps: BalanceDeps, now: Date): Promise<Balance | null> {
   const today = localDay(now, await deps.getTimezone())
-  const { monthStart, monthEnd } = monthBounds(today)
+  const { monthStart, monthEnd } = monthBounds(monthOf(today))
   const budget = await deps.getBudgetForMonth(monthStart)
   if (!budget) return null
   const expenses = await deps.findMonthExpenses(monthStart, monthEnd)

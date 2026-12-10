@@ -22,8 +22,13 @@ const monthName = new Intl.DateTimeFormat('pt-BR', {
   timeZone: 'UTC',
 })
 
+/** 'abril de 2026' for '2026-04'. */
+export function monthLabel(month: string) {
+  return monthName.format(new Date(`${month}-01T00:00:00Z`))
+}
+
 /** 'Orçamento de R$ 15.000,00 por mês a partir de janeiro de 2027.' */
 export function budgetSetReply(amount: string, effectiveFrom: string) {
-  const month = monthName.format(new Date(`${effectiveFrom}T00:00:00Z`))
+  const month = monthLabel(effectiveFrom.slice(0, 7))
   return `Orçamento de R$ ${formatAmount(amount)} por mês a partir de ${month}.`
 }
