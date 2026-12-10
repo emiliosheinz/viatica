@@ -40,6 +40,7 @@ src/
   db/schema.ts      Drizzle tables (all tables go here until it gets too big to read)
   db/migrate.ts     runMigrations(url); also the CLI used by Railway pre-deploy
   jobs/daily.ts     runDailyJob(deps); also the CLI the daily Railway cron runs (saves FX rates)
+  mcp/server.ts     createMcp(deps): the read-only MCP tools served at /mcp for Grok
   **/*.test.ts      unit tests, next to the code
 test/integration/   tests that need a real Postgres
 test/e2e/           tests that hit a running server over HTTP (E2E_BASE_URL)
@@ -123,6 +124,13 @@ Manual steps, in order, for a first deploy or a new bot. Secrets go in the Railw
    ```sql
    ALTER ROLE viatica_readonly LOGIN PASSWORD '<password>';
    ```
+
+8. **Enable the MCP endpoint** (optional, for Grok reports). With the read-only login from step 7, set on
+   the `viatica` service:
+   - `MCP_TOKEN`: `openssl rand -hex 32`.
+   - `MCP_DATABASE_URL`: the Postgres URL with user `viatica_readonly` and its password.
+   Then add a remote MCP tool in Grok with server URL `https://<domain>/mcp` and the header
+   `Authorization: Bearer <MCP_TOKEN>`. Set both variables or neither; one alone fails boot.
 
 **Done when:** a message from each seeded person is logged as an expense and gets a confirmation, a
 message from any other account is logged as ignored, plain group messages (not commands or replies to

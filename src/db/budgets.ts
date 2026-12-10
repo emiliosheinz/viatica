@@ -55,3 +55,15 @@ export async function findNextBudget(db: Database['db'], monthStart: string) {
     .limit(1)
   return row ?? null
 }
+
+/** Every budget record, by effective month then creation; the last set in a month is the one in force. */
+export async function listBudgets(db: Database['db']) {
+  return db
+    .select({
+      monthlyAmount: budgets.monthlyAmount,
+      effectiveFrom: budgets.effectiveFrom,
+      createdAt: budgets.createdAt,
+    })
+    .from(budgets)
+    .orderBy(asc(budgets.effectiveFrom), asc(budgets.createdAt), asc(budgets.id))
+}
