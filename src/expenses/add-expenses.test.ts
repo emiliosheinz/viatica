@@ -2,7 +2,13 @@ import { describe, expect, it, vi } from 'vitest'
 import type { NewExpense, StoredExpense } from '../db/expenses.ts'
 import type { Conversion } from '../fx/convert.ts'
 import type { TelegramMessage } from '../telegram/update.ts'
-import { addExpenses, confirmExpenses, type ExpenseItem, statedUsage } from './add-expenses.ts'
+import {
+  addExpenses,
+  cleanDescription,
+  confirmExpenses,
+  type ExpenseItem,
+  statedUsage,
+} from './add-expenses.ts'
 
 const message: TelegramMessage = {
   updateId: 1,
@@ -332,5 +338,28 @@ describe('statedUsage', () => {
       usageStart: '2026-05-20',
       usageEnd: '2026-05-20',
     })
+  })
+})
+
+describe('cleanDescription', () => {
+  it.each([
+    ['🍕 30 reais', 'food', '🍕'],
+    ['gastei 30 reais', 'food', 'gastei'],
+    ['30 reais', 'food', 'alimentação'],
+    ['R$30', 'transport', 'transporte'],
+    ['€ 5 café', 'food', 'café'],
+    ['Airbnb Lisboa', 'lodging', 'Airbnb Lisboa'],
+    ['2 cafés', 'food', '2 cafés'],
+    ['café 5 euros.', 'food', 'café'],
+  ] as const)('%s -> %s', (input, category, expected) => {
+    expect(cleanDescription(input, category)).toBe(expected)
+  })
+})
+
+describe('addExpenses description', () => {
+  it('stores the cleaned description', async () => {
+    const s = setup()
+    await run(s, [{ ...lunch, description: '🍕 30 reais' }])
+    expect(s.inserted[0]?.[0]?.description).toBe('🍕')
   })
 })

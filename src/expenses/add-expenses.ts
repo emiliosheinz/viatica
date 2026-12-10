@@ -4,7 +4,8 @@ import type { Conversion } from '../fx/convert.ts'
 import { rateDay } from '../fx/convert.ts'
 import type { TelegramMessage } from '../telegram/update.ts'
 import { localDay, monthOf } from '../time/timezone.ts'
-import type { Category } from './categories.ts'
+import { CATEGORY_LABELS_PT, type Category } from './categories.ts'
+import { parseCurrency } from './parse-simple.ts'
 import { amountLabel, buildConfirmation } from './replies.ts'
 
 export type ExpenseItem = {
@@ -24,6 +25,31 @@ export type ExpenseItem = {
   perNight?: boolean | null
   /** The user who paid, by name, when the message says it was not the sender; see `findPayer`. */
   paidBy?: string | null
+}
+
+const AMOUNT_WORD = /^(?:r\$|us\$|u\$|€|£|\$)?\d+(?:[.,]\d+)*$/i
+
+/**
+ * The description without the amount and currency the LLM may have copied into it. Words are
+ * dropped when they are a currency word or symbol known to `parseCurrency` ('reais', '€', 'R$30'), or
+ * an amount ('30', '25,90') next to one; amounts elsewhere ('2 cafés') stay. Spaces collapse, and
+ * when nothing is left the category's Portuguese label stands in: '🍕 30 reais' becomes '🍕',
+ * '30 reais' becomes the label.
+ */
+export function cleanDescription(description: string, category: Category) {
+  const words = description.split(/\s+/).filter(Boolean)
+  const bare = words.map((word) => word.replace(/[.,;:!?]+$/, ''))
+  const isCurrency = bare.map(
+    (word) => parseCurrency(word) !== undefined || /^(?:r\$|us\$|u\$|€|£)\d/i.test(word),
+  )
+  const kept = words.filter((_, i) => {
+    if (isCurrency[i]) return false
+    return !(AMOUNT_WORD.test(bare[i] ?? '') && (isCurrency[i - 1] || isCurrency[i + 1]))
+  })
+  const cleaned = kept.join(' ')
+  return cleaned && !kept.every((word) => AMOUNT_WORD.test(word))
+    ? cleaned
+    : CATEGORY_LABELS_PT[category]
 }
 
 type User = { id: number; name: string }
@@ -240,7 +266,7 @@ export async function addExpenses(
       exchangeRate: conversion.status === 'converted' ? String(conversion.rate) : null,
       conversionStatus: conversion.status,
       category: item.category,
-      description: item.description,
+      description: cleanDescription(item.description, item.category),
       purchasedAt,
       ...usage,
       telegramUserMessageId: message.messageId,
