@@ -86,6 +86,7 @@ function setup({
               (row, i) => ({ ...row, id: i + 1, telegramBotMessageId: null }) as StoredExpense,
             ),
       setBotMessageId: async () => {},
+      updateExpense: async () => undefined,
       sendMessage,
       createPendingRequest,
       findPendingRequest,
@@ -181,5 +182,83 @@ describe('stated dates kept as written', () => {
     await s.post(updateWith('Airbnb Osaka 2000 reais de 20 a 25 de dezembro', 42, askedAt))
 
     expect(s.inserted[0]?.[0]).toMatchObject({ usageStart: '2026-12-20', usageEnd: '2026-12-25' })
+  })
+
+  it('asks for the dates after the currency answer when the model moved them', async () => {
+    const original = 'Airbnb Osaka 2000 de 28/12 a 22/12'
+    const s = setup({
+      classification: {
+        intent: 'ADD_EXPENSE',
+        items: [{ ...airbnb, currency: 'BRL', usageStart: '2026-12-28', usageEnd: '2027-01-22' }],
+      },
+      pending: {
+        id: 1,
+        userId: ana.id,
+        type: 'currency',
+        originalMessage: original,
+        originalSentAt: new Date(askedAt * 1000),
+        telegramBotMessageId: 900,
+        expiresAt: new Date((askedAt + 600) * 1000),
+        createdAt: new Date(askedAt * 1000),
+      },
+    })
+
+    await s.post(updateWith('reais', 43, askedAt + 60, 900))
+
+    expect(s.insertExpenses).not.toHaveBeenCalled()
+    expect(s.sendMessage.mock.calls[0]?.[0].text).toBe(DATES_QUESTION)
+    expect(s.createPendingRequest.mock.calls[0]?.[0]).toMatchObject({
+      type: 'dates',
+      originalMessage: `${original} (BRL)`,
+    })
+  })
+
+  it('does not check dates of separate items as a range', async () => {
+    const s = setup({
+      classification: {
+        intent: 'ADD_EXPENSE',
+        items: [
+          { ...airbnb, description: 'jantar', category: 'food', amount: 50 },
+          {
+            ...airbnb,
+            description: 'passagem',
+            category: 'transport',
+            amount: 1000,
+            usageStart: '2026-12-20',
+            usageEnd: '2026-12-20',
+          },
+        ],
+      },
+    })
+
+    await s.post(
+      updateWith('ontem 09/12 jantar 50 reais e passagem para 20/12 1000 reais', 42, askedAt),
+    )
+
+    expect(s.inserted[0]).toHaveLength(2)
+  })
+
+  it('does not apply an edit whose period the model moved off the stated dates', async () => {
+    const s = setup({
+      classification: {
+        intent: 'ADD_EXPENSE',
+        items: [{ ...airbnb, usageStart: '2026-12-28', usageEnd: '2027-01-22' }],
+      },
+      existing: [
+        {
+          id: 3,
+          itemIndex: 0,
+          deletedAt: null,
+          purchasedAt: new Date(askedAt * 1000),
+        } as StoredExpense,
+      ],
+    })
+
+    await s.post({
+      update_id: 10,
+      edited_message: updateWith('Airbnb Osaka 2000 reais de 28/12 a 22/12', 42, askedAt).message,
+    })
+
+    expect(s.sendMessage.mock.calls[0]?.[0].text).toMatch(/^Não consegui aplicar essa edição/)
   })
 })

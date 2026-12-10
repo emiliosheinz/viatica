@@ -91,12 +91,17 @@ const SHARED_MONTH = new RegExp(
   'g',
 )
 
-/** The numeric dates a message writes ('28/12 a 22/12'), in order, as day and month. */
-export function statedDayMonths(text: string) {
-  return [...text.matchAll(DATE)].map((match) => ({
-    day: Number(match[1]),
-    month: Number(match[2]),
-  }))
+/**
+ * The two numeric dates the text writes when exactly two are joined by a range separator ('28/12 a
+ * 22/12'), as day and month; undefined for any other text, so dates of separate items are not a range.
+ */
+export function statedDateRange(text: string) {
+  const [first, second, ...rest] = [...text.matchAll(DATE)]
+  if (!first || !second || rest.length > 0) return undefined
+  if (!DATE_SEPARATOR.test(normalize(text.slice(first.index + first[0].length, second.index)))) {
+    return undefined
+  }
+  return [first, second].map((match) => ({ day: Number(match[1]), month: Number(match[2]) }))
 }
 
 /** A normalized reply with its spelled-out dates in numeric form: 'de 1 a 28 de fevereiro' -> 'de 1/2 a 28/2'. */
@@ -130,6 +135,8 @@ function isoDay(year: number, month: number, day: number) {
  */
 export function impossibleDate(text: string) {
   for (const [, day = '', month = '', year] of numericDates(normalize(text)).matchAll(DATE)) {
+    // '50/50', '7/24h' and '10/15 reais' are not dates at all.
+    if (Number(day) < 1 || Number(day) > 31 || Number(month) < 1 || Number(month) > 12) continue
     // ponytail: 2024 stands for any yearless date, as the only leap year that can hold 29/02.
     if (isoDay(Number(year ?? 2024), Number(month), Number(day))) continue
     return `${day.padStart(2, '0')}/${month.padStart(2, '0')}`

@@ -260,7 +260,10 @@ describe('editing the original message', () => {
   })
 
   it('asks to delete the expense when the text is no longer an expense', async () => {
-    const { post, sendMessage, updates } = setup({ classification: { intent: 'NONE', items: [] } })
+    const { post, sendMessage, updates } = setup({
+      linked: [expense({ purchasedAt: new Date(sentAt * 1000) })],
+      classification: { intent: 'NONE', items: [] },
+    })
 
     await post(editedMessage('deixa pra lá'))
 
@@ -268,6 +271,15 @@ describe('editing the original message', () => {
     expect(sendMessage.mock.calls[0]?.[0].text).toBe(
       'A mensagem não tem mais um gasto. Apagar almoço (R$ 15,00)? Responda sim ou não.',
     )
+  })
+
+  it('does not offer a delete when the edited reply answered a question about an earlier message', async () => {
+    // The row is dated by the original message, which came before this reply.
+    const { post, sendMessage } = setup({ classification: { intent: 'NONE', items: [] } })
+
+    await post(editedMessage('euros'))
+
+    expect(sendMessage.mock.calls[0]?.[0].text).toMatch(/^Não consegui aplicar essa edição/)
   })
 
   it('does nothing when the classifier fails', async () => {

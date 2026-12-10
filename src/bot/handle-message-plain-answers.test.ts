@@ -37,7 +37,7 @@ const rows = [expense(7, 'lanche', '15.00'), expense(8, 'sorvete', '10.00')]
 function setup(pending: PendingRequest[], at = sentAt) {
   const softDeleted: number[][] = []
   const created: unknown[] = []
-  const closedTypes: unknown[] = []
+  const expiredTypes: unknown[] = []
   const sendMessage = vi.fn(async (_input: { text: string }) => ({ messageId: 777 }))
   const classify = vi.fn(async () => ({ intent: 'OTHER', items: [] }))
   const handle = createHandleMessage({
@@ -60,8 +60,8 @@ function setup(pending: PendingRequest[], at = sentAt) {
             query.at < p.expiresAt,
         ),
     deletePendingRequest: async () => {},
-    deletePendingRequestsOfType: async (query: unknown) => {
-      closedTypes.push(query)
+    expirePendingRequestsOfType: async (query: unknown) => {
+      expiredTypes.push(query)
     },
     softDeleteExpenses: async (ids: number[]) => {
       softDeleted.push(ids)
@@ -74,7 +74,7 @@ function setup(pending: PendingRequest[], at = sentAt) {
       user: { id: 1 },
       message: { kind: 'new', messageId: 42, chatId: -1, text, sentAt: at },
     } as unknown as Parameters<typeof handle>[0])
-  return { send, softDeleted, created, closedTypes, sendMessage }
+  return { send, softDeleted, created, expiredTypes, sendMessage }
 }
 
 describe('plain answers', () => {
@@ -103,15 +103,15 @@ describe('plain answers', () => {
     expect(softDeleted).toEqual([])
   })
 
-  it('closes older delete questions when asking a new one', async () => {
-    const { send, closedTypes, created } = setup([
+  it('expires older delete questions when asking a new one', async () => {
+    const { send, expiredTypes, created } = setup([
       request({
         type: 'choose_expense',
         payload: { candidateIds: [7, 8], action: 'delete', changes: null },
       }),
     ])
     await send('1')
-    expect(closedTypes).toEqual([{ userId: 1, type: 'confirm_delete' }])
+    expect(expiredTypes).toEqual([{ userId: 1, type: 'confirm_delete', at: sentAt }])
     expect(created).toHaveLength(1)
   })
 })

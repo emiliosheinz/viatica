@@ -27,12 +27,14 @@ export type ExpenseItem = {
   paidBy?: string | null
 }
 
+const CURRENCY_SYMBOL = /^(?:r\$|us\$s?|u\$s?|€|£)/i
 const AMOUNT_WORD = /^(?:r\$|us\$|u\$|€|£|\$)?\d+(?:[.,]\d+)*$/i
 
 /**
  * The description without the amount and currency the LLM may have copied into it. Words are
- * dropped when they are a currency word or symbol known to `parseCurrency` ('reais', '€', 'R$30'), or
- * an amount ('30', '25,90') next to one; amounts elsewhere ('2 cafés') stay. Spaces collapse, and
+ * dropped when they are a currency symbol ('€', 'R$30') or a currency word known to `parseCurrency`
+ * next to an amount ('30 reais'), or an amount ('30', '25,90') next to one; 'Hotel Real' and amounts
+ * elsewhere ('2 cafés') stay. Spaces collapse, and
  * when nothing is left the category's Portuguese label stands in: '🍕 30 reais' becomes '🍕',
  * '30 reais' becomes the label.
  */
@@ -42,9 +44,12 @@ export function cleanDescription(description: string, category: Category) {
   const isCurrency = bare.map(
     (word) => parseCurrency(word) !== undefined || /^(?:r\$|us\$|u\$|€|£)\d/i.test(word),
   )
-  const kept = words.filter((_, i) => {
-    if (isCurrency[i]) return false
-    return !(AMOUNT_WORD.test(bare[i] ?? '') && (isCurrency[i - 1] || isCurrency[i + 1]))
+  const isAmount = bare.map((word) => AMOUNT_WORD.test(word))
+  // A currency word goes only next to an amount ('30 reais'); 'Hotel Real' keeps its word. Symbols
+  // ('R$', '€') and amounts with a symbol ('R$30') go anywhere.
+  const kept = words.filter((word, i) => {
+    if (!isCurrency[i]) return !(isAmount[i] && (isCurrency[i - 1] || isCurrency[i + 1]))
+    return !(CURRENCY_SYMBOL.test(word) || isAmount[i - 1] || isAmount[i + 1])
   })
   const cleaned = kept.join(' ')
   return cleaned && !kept.every((word) => AMOUNT_WORD.test(word))

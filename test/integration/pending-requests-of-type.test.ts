@@ -4,7 +4,7 @@ import { createDb } from '../../src/db/client.ts'
 import { runMigrations } from '../../src/db/migrate.ts'
 import {
   createPendingRequest,
-  deletePendingRequestsOfType,
+  expirePendingRequestsOfType,
   findAnyPendingRequest,
   findLatestPendingRequest,
   findPendingRequest,
@@ -52,14 +52,14 @@ afterEach(async () => {
 })
 afterAll(() => database.close())
 
-describe('deletePendingRequestsOfType', () => {
-  it("closes only the user's requests of that type", async () => {
+describe('expirePendingRequestsOfType', () => {
+  it("expires only the user's requests of that type", async () => {
     await createPendingRequest(db, request(userId, 'confirm_delete', 9_000_000_521))
     await createPendingRequest(db, request(userId, 'confirm_delete', 9_000_000_522))
     await createPendingRequest(db, request(userId, 'currency', 9_000_000_523))
     await createPendingRequest(db, request(otherUserId, 'confirm_delete', 9_000_000_524))
 
-    await deletePendingRequestsOfType(db, { userId, type: 'confirm_delete' })
+    await expirePendingRequestsOfType(db, { userId, type: 'confirm_delete', at })
 
     expect(
       await findLatestPendingRequest(db, { userId, type: 'confirm_delete', at }),
@@ -71,6 +71,15 @@ describe('deletePendingRequestsOfType', () => {
       (await findLatestPendingRequest(db, { userId: otherUserId, type: 'confirm_delete', at }))
         ?.telegramBotMessageId,
     ).toBe(9_000_000_524)
+  })
+
+  it('keeps an expired request findable by its bot message', async () => {
+    await createPendingRequest(db, request(userId, 'confirm_delete', 9_000_000_525))
+
+    await expirePendingRequestsOfType(db, { userId, type: 'confirm_delete', at })
+
+    const expired = await findAnyPendingRequest(db, { userId, telegramBotMessageId: 9_000_000_525 })
+    expect(expired?.expiresAt).toEqual(at)
   })
 })
 

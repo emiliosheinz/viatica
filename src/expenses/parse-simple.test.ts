@@ -4,7 +4,7 @@ import {
   parseCurrency,
   parseCurrencyReply,
   parseSimple,
-  statedDayMonths,
+  statedDateRange,
 } from './parse-simple.ts'
 
 describe('parseSimple', () => {
@@ -99,16 +99,23 @@ describe('parseCurrencyReply', () => {
   )
 })
 
-describe('statedDayMonths', () => {
-  it('lists numeric dates in order, ignoring the year', () => {
-    expect(statedDayMonths('de 28/12 a 05/01/2027')).toEqual([
-      { day: 28, month: 12 },
-      { day: 5, month: 1 },
-    ])
-  })
+describe('statedDateRange', () => {
+  it.each(['28/12 a 22/12', 'de 28/12 ate 22/12', '28/12 - 22/12', '28/12 to 22/12'])(
+    'reads the range in %j',
+    (text) => {
+      expect(statedDateRange(text)).toEqual([
+        { day: 28, month: 12 },
+        { day: 22, month: 12 },
+      ])
+    },
+  )
 
-  it('finds none in named dates', () => {
-    expect(statedDayMonths('de 20 a 25 de dezembro')).toEqual([])
+  it.each([
+    'ontem 09/12 jantar 50 reais e passagem para 20/12 1000 reais',
+    '28/12',
+    '1/1 a 2/1 e 3/1',
+  ])('finds none in %j', (text) => {
+    expect(statedDateRange(text)).toBeUndefined()
   })
 })
 
@@ -128,6 +135,9 @@ describe('impossibleDate', () => {
     'jantar 80 reais 29/02/2028',
     'gastei 30 reais em 30 de abril',
     'gastei 30 reais',
+    'dividi 50/50',
+    'mercado aberto 7/24h',
+    'gastei 10/15 reais',
   ])('finds none in %j', (text) => {
     expect(impossibleDate(text)).toBeUndefined()
   })

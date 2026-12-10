@@ -101,12 +101,19 @@ export async function deletePendingRequest(
     )
 }
 
-/** Closes every request of this type the user has open, expired or not. */
-export async function deletePendingRequestsOfType(
+/** Expires every request of this type the user has open, so a reply to one is told it expired. */
+export async function expirePendingRequestsOfType(
   db: Database['db'],
-  query: Pick<PendingRequest, 'userId' | 'type'>,
+  query: Pick<PendingRequest, 'userId' | 'type'> & { at: Date },
 ) {
   await db
-    .delete(pendingRequests)
-    .where(and(eq(pendingRequests.userId, query.userId), eq(pendingRequests.type, query.type)))
+    .update(pendingRequests)
+    .set({ expiresAt: query.at })
+    .where(
+      and(
+        eq(pendingRequests.userId, query.userId),
+        eq(pendingRequests.type, query.type),
+        gt(pendingRequests.expiresAt, query.at),
+      ),
+    )
 }

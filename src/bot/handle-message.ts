@@ -38,7 +38,7 @@ import {
   parseDatesReply,
   parseSimple,
   parseYesNo,
-  statedDayMonths,
+  statedDateRange,
 } from '../expenses/parse-simple.ts'
 import {
   AMOUNT_MISSING,
@@ -115,8 +115,10 @@ type Deps = AddExpensesDeps & {
   findLatestPendingRequest?: (
     query: Pick<PendingRequest, 'userId'> & Partial<Pick<PendingRequest, 'type'>> & { at: Date },
   ) => Promise<PendingRequest | undefined>
-  /** Closes the author's open requests of a type. Unwired, older delete questions stay answerable by reply. */
-  deletePendingRequestsOfType?: (query: Pick<PendingRequest, 'userId' | 'type'>) => Promise<void>
+  /** Expires the author's open requests of a type. Unwired, older delete questions stay answerable by reply. */
+  expirePendingRequestsOfType?: (
+    query: Pick<PendingRequest, 'userId' | 'type'> & { at: Date },
+  ) => Promise<void>
   deletePendingRequest: (
     query: Pick<PendingRequest, 'telegramBotMessageId' | 'userId'>,
   ) => Promise<void>
@@ -276,7 +278,7 @@ async function handleNewMessage(
       message,
       timezone,
       action,
-      ...targetCandidates(recent, classification.target),
+      ...targetCandidates(recent, classification.target, action, message.text),
     })
     return
   }
@@ -401,10 +403,10 @@ async function handleNewMessage(
  * the period unclear so the bot asks.
  */
 function keepStatedDates(text: string, items: ExpenseItem[]) {
-  const dates = statedDayMonths(text)
+  const dates = statedDateRange(text)
   const periods = items.filter((item) => item.usageStart)
   const [period] = periods
-  if (dates.length !== 2 || periods.length !== 1 || !period?.usageStart) return items
+  if (!dates || periods.length !== 1 || !period?.usageStart) return items
   // A one-day period (a round-trip flight's outbound day) keeps only the first date.
   const days = period.usageEnd && period.usageEnd !== period.usageStart ? 2 : 1
   const kept = [period.usageStart, period.usageEnd]
@@ -583,13 +585,31 @@ function recentExpense(row: StoredExpense): RecentExpense {
   }
 }
 
+// ponytail: a word list is a heuristic; a correction worded otherwise is asked about, and the model may drift. A real intent check if it asks too often.
+const CORRECTION_CUE =
+  /\b(?:(?:corrig|corrij|muda|troca|errad|errei)\w*|na verdade|era|eram|foi|foram|nao foi|actually|wrong)\b/
+
 /**
  * The recent expenses an edit or delete may target: the one the model picked, applied directly, else
  * the ones it named, always asked about. Ids outside the list are never trusted.
  */
-function targetCandidates(recent: StoredExpense[], target: Classification['target']) {
+function targetCandidates(
+  recent: StoredExpense[],
+  target: Classification['target'],
+  action: ExpenseAction,
+  text: string,
+) {
   const picked = recent.find((row) => row.id === target?.expenseId)
-  if (picked) return { candidates: [picked], choose: false }
+  // A picked edit is applied only when the text reads as a correction, so a model's guess cannot silently rewrite an expense.
+  if (picked) {
+    const cued = CORRECTION_CUE.test(
+      text
+        .normalize('NFD')
+        .replace(/\p{Diacritic}/gu, '')
+        .toLowerCase(),
+    )
+    return { candidates: [picked], choose: action.kind === 'edit' && !cued }
+  }
   return { candidates: recent.filter((row) => target?.candidateIds.includes(row.id)), choose: true }
 }
 
@@ -860,6 +880,12 @@ async function applyEditedMessage(deps: ClockedDeps, message: TelegramMessage, u
   if (!extracted) return
   const { items, byClassifier, noExpense } = extracted
   if (noExpense) {
+    // Rows of an answered question are dated by the original message, so an expense saved from
+    // this message itself is never earlier than it; deleting them is not what editing a reply means.
+    if (live.every((row) => row.purchasedAt.getTime() < message.sentAt.getTime() - 1000)) {
+      await reply(EDIT_NOT_APPLIED)
+      return
+    }
     if (live.some((row) => isClosedMonth(row, deps.now(), timezone))) {
       await reply(EXPENSE_MONTH_CLOSED)
       return
@@ -960,8 +986,11 @@ async function extractItems(
   })
   if (!classification) return undefined
   // An item without an amount cannot be applied, so it reads as a different set of expenses.
-  const items =
+  const stated =
     classification.intent === 'ADD_EXPENSE' ? (withAmounts(classification.items) ?? []) : []
+  // A period the model moved away from the stated dates cannot be applied, like an item without an amount.
+  const kept = keepStatedDates(message.text, stated)
+  const items = kept.some((item, i) => item !== stated[i]) ? [] : stated
   const noExpense = classification.intent !== 'ADD_EXPENSE' || classification.items.length === 0
   return { items, byClassifier: true, noExpense }
 }
@@ -990,8 +1019,11 @@ async function ask(
   },
 ) {
   const { userId, message, type, text, original, payload } = input
-  // A plain 'sim' must never be able to pick between delete questions, so only the newest stays open.
-  if (type === 'confirm_delete') await deps.deletePendingRequestsOfType?.({ userId, type })
+  // A plain 'sim' must never be able to pick between delete questions, so only the newest stays open;
+  // an older one expires, so a reply to it is told so instead of being dropped.
+  if (type === 'confirm_delete') {
+    await deps.expirePendingRequestsOfType?.({ userId, type, at: deps.now() })
+  }
   const { messageId } = await deps.sendMessage({
     chatId: message.chatId,
     text,
@@ -1165,7 +1197,12 @@ async function completeQuestion(
   if (reclassify && classification.intent !== 'ADD_EXPENSE') return notUnderstood()
   if (classification.intent === 'ADD_EXPENSE') {
     const stated = withAmounts(classification.items)
-    const items = stated && complete(stated)
+    const completed = stated && complete(stated)
+    // A dates answer already replaced the stated period, which keepStatedDates would flag again.
+    const items =
+      type === 'dates' || !completed
+        ? completed
+        : keepStatedDates(request.originalMessage, completed)
     if (reclassify && items?.some((item) => item.currency === null)) return notUnderstood()
     if (!items) {
       await deps.sendMessage({
@@ -1182,13 +1219,16 @@ async function completeQuestion(
         text: currencyQuestion(missingCurrency(items)),
         original: { message: request.originalMessage, sentAt: originalSentAt },
       })
-    } else if (followUp && items.some(hasUnclearPeriod)) {
+    } else if (items.some(hasUnclearPeriod)) {
       await ask(deps, {
         userId,
         message,
         type: 'dates',
         text: DATES_QUESTION,
-        original: { message: `${request.originalMessage} (${followUp})`, sentAt: originalSentAt },
+        original: {
+          message: followUp ? `${request.originalMessage} (${followUp})` : request.originalMessage,
+          sentAt: originalSentAt,
+        },
       })
     } else {
       await addNewExpenses(deps, {

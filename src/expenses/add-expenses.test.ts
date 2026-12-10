@@ -351,6 +351,9 @@ describe('cleanDescription', () => {
     ['Airbnb Lisboa', 'lodging', 'Airbnb Lisboa'],
     ['2 cafés', 'food', '2 cafés'],
     ['café 5 euros.', 'food', 'café'],
+    ['Hotel Real', 'lodging', 'Hotel Real'],
+    ['ingresso Real Madrid', 'leisure', 'ingresso Real Madrid'],
+    ['Pho Dong', 'food', 'Pho Dong'],
   ] as const)('%s -> %s', (input, category, expected) => {
     expect(cleanDescription(input, category)).toBe(expected)
   })
