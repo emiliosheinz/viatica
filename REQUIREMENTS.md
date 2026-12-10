@@ -72,7 +72,7 @@ Each message is classified into a typed action (intent): ADD_EXPENSE, EDIT_EXPEN
  
 - Same identification logic as FR3.
 - Soft delete, preserving history.
-- Confirmation required before deleting.
+- Confirmation required before deleting. A reply to the question, or a plain "sim"/"não" while the author's question is still open, answers it.
  
 ### FR5 — Monthly budgets with effective dates
  

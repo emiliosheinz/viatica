@@ -24,6 +24,7 @@ import {
 import {
   createPendingRequest,
   deletePendingRequest,
+  findLatestPendingRequest,
   findPendingRequest,
 } from './db/pending-requests.ts'
 import { getTimezone, setTimezone } from './db/settings.ts'
@@ -71,6 +72,7 @@ const handleMessage = createHandleMessage({
     ),
   createPendingRequest: (row) => createPendingRequest(db, row),
   findPendingRequest: (query) => findPendingRequest(db, query),
+  findLatestPendingRequest: (query) => findLatestPendingRequest(db, query),
   deletePendingRequest: (id) => deletePendingRequest(db, id),
   sendMessage: telegram.sendMessage,
   convert: (amount, currency, day) =>
