@@ -400,15 +400,17 @@ async function handleNewMessage(
 /**
  * When the text writes exactly two numeric dates and one item has a period, the period must keep
  * those days and months in that order; a model that moved the end ('28/12 a 22/12' -> 22/01) makes
- * the period unclear so the bot asks.
+ * the period unclear so the bot asks. A one-day period is exempt unless the item is lodging: a stay
+ * saved as one night under a stated range is unclear too.
  */
 function keepStatedDates(text: string, items: ExpenseItem[]) {
   const dates = statedDateRange(text)
   const periods = items.filter((item) => item.usageStart)
   const [period] = periods
   if (!dates || periods.length !== 1 || !period?.usageStart) return items
-  // A one-day period (a round-trip flight's outbound day) keeps only the first date.
-  const days = period.usageEnd && period.usageEnd !== period.usageStart ? 2 : 1
+  // A one-day non-lodging period (a round-trip flight's outbound day) keeps only the first date.
+  const oneDay = !period.usageEnd || period.usageEnd === period.usageStart
+  const days = oneDay && period.category !== 'lodging' ? 1 : 2
   const kept = [period.usageStart, period.usageEnd]
     .slice(0, days)
     .every(
@@ -880,9 +882,8 @@ async function applyEditedMessage(deps: ClockedDeps, message: TelegramMessage, u
   if (!extracted) return
   const { items, byClassifier, noExpense } = extracted
   if (noExpense) {
-    // Rows of an answered question are dated by the original message, so an expense saved from
-    // this message itself is never earlier than it; deleting them is not what editing a reply means.
-    if (live.every((row) => row.purchasedAt.getTime() < message.sentAt.getTime() - 1000)) {
+    // An edited answer (currency or dates) is not an expense: deleting the rows it completed is not what editing a reply means.
+    if (answeredType(message.text, message.sentAt)) {
       await reply(EDIT_NOT_APPLIED)
       return
     }
@@ -966,6 +967,17 @@ async function answerEditedQuestion(deps: ClockedDeps, message: TelegramMessage,
   })
   if (!open || open.length === 0) return
   await handleNewMessage(deps, { userId, message, timezone: await deps.getTimezone() })
+  // Close the old question only when the edit produced something: stored expenses or a newer question.
+  const handled =
+    (await deps.findExpensesByMessage(message.messageId)).length > 0 ||
+    (
+      (await deps.findPendingRequestsForMessage?.({
+        userId,
+        originalSentAt: message.sentAt,
+        at: deps.now(),
+      })) ?? []
+    ).some((r) => !open.some((o) => o.telegramBotMessageId === r.telegramBotMessageId))
+  if (!handled) return
   for (const { telegramBotMessageId } of open) {
     await deps.deletePendingRequest({ telegramBotMessageId, userId })
   }
@@ -1111,7 +1123,7 @@ async function rejectExpiredAnswer(
   if (message.replyToMessageId === undefined || !deps.findAnyPendingRequest) return false
   // A reply with an amount ('táxi 30 reais') is an expense of its own, not a late answer.
   const { text, sentAt } = message
-  if (/\d/.test(text) && !/^\s*\d{1,2}\s*$/.test(text) && !answeredType(text, sentAt)) return false
+  if (/\d/.test(text) && !CHOICE.test(text) && !answeredType(text, sentAt)) return false
   const question = { telegramBotMessageId: message.replyToMessageId, userId }
   const request = await deps.findAnyPendingRequest(question)
   if (!request || request.expiresAt > message.sentAt) return false

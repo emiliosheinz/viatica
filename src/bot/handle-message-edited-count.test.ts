@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { StoredExpense } from '../db/expenses.ts'
 import type { NewPendingRequest } from '../db/pending-requests.ts'
+import { EDIT_NOT_APPLIED } from '../expenses/replies.ts'
 import type { Classification } from '../llm/classify.ts'
 import { createHandleMessage } from './handle-message.ts'
 
@@ -102,6 +103,27 @@ describe('editing a message into a different number of expenses', () => {
       expect.objectContaining({ type: 'confirm_delete', payload: { expenseIds: [7] } }),
     ])
   })
+
+  it('offers the delete for an expense with a stated date edited into chat', async () => {
+    const dated = row({ purchasedAt: new Date('2026-12-08T12:00:00Z'), usageStart: '2026-12-08' })
+    const s = setup([dated], chat)
+
+    await s.post('edited', 'amor, que horas a gente sai?')
+
+    expect(s.created).toEqual([expect.objectContaining({ type: 'confirm_delete' })])
+  })
+
+  it.each(['20/12 a 26/12', 'euro'])(
+    'does not offer a delete when an answer %s is edited',
+    async (text) => {
+      const s = setup([row({ purchasedAt: new Date('2026-12-08T12:00:00Z') })], chat)
+
+      await s.post('edited', text)
+
+      expect(s.sendMessage.mock.calls.map((call) => call[0].text)).toEqual([EDIT_NOT_APPLIED])
+      expect(s.created).toEqual([])
+    },
+  )
 
   it('lists every live expense in one question', async () => {
     const s = setup([mercado, farmacia], chat)

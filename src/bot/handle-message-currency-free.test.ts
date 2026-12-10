@@ -139,6 +139,17 @@ describe('a reply to an expired question', () => {
     expect(s.deleted).toEqual([{ telegramBotMessageId: 600, userId: 1 }])
   })
 
+  it('tells the author a late reply of several choice numbers expired', async () => {
+    const s = setup(question({ type: 'choose_expense' }), () => ({ intent: 'NONE', items: [] }))
+
+    await s.send('1 e 2', minutes(11))
+
+    expect(s.sendMessage.mock.calls.map((call) => call[0].text)).toEqual([
+      'Essa pergunta expirou. Envie o pedido de novo.',
+    ])
+    expect(s.deleted).toEqual([{ telegramBotMessageId: 600, userId: 1 }])
+  })
+
   it('handles a reply with an amount as an expense of its own', async () => {
     const s = setup(question(), () => ({ intent: 'ADD_EXPENSE', items: [item('BRL')] }))
 

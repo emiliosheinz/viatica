@@ -158,6 +158,41 @@ describe('stated dates kept as written', () => {
     expect(s.inserted[0]?.[0]).toMatchObject({ usageStart: '2025-12-22', usageEnd: '2025-12-28' })
   })
 
+  it('asks for dates when a lodging comes back as one day under a stated range', async () => {
+    const s = setup({
+      classification: {
+        intent: 'ADD_EXPENSE',
+        items: [{ ...airbnb, usageStart: '2026-12-20', usageEnd: null }],
+      },
+    })
+
+    await s.post(updateWith('Airbnb 2000 reais de 20/12 a 25/12', 42, askedAt))
+
+    expect(s.insertExpenses).not.toHaveBeenCalled()
+    expect(s.sendMessage.mock.calls[0]?.[0].text).toBe(DATES_QUESTION)
+  })
+
+  it('saves a flight stored on its outbound day under a stated range', async () => {
+    const s = setup({
+      classification: {
+        intent: 'ADD_EXPENSE',
+        items: [
+          {
+            ...airbnb,
+            category: 'transport',
+            description: 'voo',
+            usageStart: '2026-12-20',
+            usageEnd: null,
+          },
+        ],
+      },
+    })
+
+    await s.post(updateWith('voo 2000 reais de 20/12 a 25/12', 42, askedAt))
+
+    expect(s.inserted[0]?.[0]).toMatchObject({ usageStart: '2026-12-20' })
+  })
+
   it('saves a stay that crosses New Year', async () => {
     const s = setup({
       classification: {

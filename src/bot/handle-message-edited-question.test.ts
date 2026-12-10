@@ -18,7 +18,7 @@ const question = (overrides: Partial<PendingRequest> = {}): PendingRequest => ({
   ...overrides,
 })
 
-function setup(pending: PendingRequest | undefined, now: Date) {
+function setup(pending: PendingRequest | undefined, now: Date, none = false) {
   const inserted: NewExpense[][] = []
   const deleted: unknown[] = []
   const stored: unknown[] = []
@@ -26,19 +26,21 @@ function setup(pending: PendingRequest | undefined, now: Date) {
     messageId: 777,
   }))
   const classifier = vi.fn(async (_input: { text: string }) => ({
-    intent: 'ADD_EXPENSE' as const,
-    items: [
-      {
-        amount: 5000,
-        currency: 'ARS',
-        category: 'food' as const,
-        description: 'empanada',
-        date: null,
-        usageStart: null,
-        usageEnd: null,
-        periodVague: false,
-      },
-    ],
+    intent: none ? ('NONE' as const) : ('ADD_EXPENSE' as const),
+    items: none
+      ? []
+      : [
+          {
+            amount: 5000,
+            currency: 'ARS',
+            category: 'food' as const,
+            description: 'empanada',
+            date: null,
+            usageStart: null,
+            usageEnd: null,
+            periodVague: false,
+          },
+        ],
   }))
   const handle = createHandleMessage({
     now: () => now,
@@ -90,6 +92,15 @@ describe('editing the message a question was asked about', () => {
     expect(s.inserted[0]?.[0]?.telegramUserMessageId).toBe(41)
     expect(s.sendMessage.mock.calls[0]?.[0].replyToMessageId).toBe(41)
     expect(s.deleted).toEqual([{ telegramBotMessageId: 600, userId: 1 }])
+  })
+
+  it('keeps the question open when the edited text produces nothing', async () => {
+    const s = setup(question(), minutes(3), true)
+
+    await s.edit('amor, que horas a gente sai?')
+
+    expect(s.inserted).toEqual([])
+    expect(s.deleted).toEqual([])
   })
 
   it('ignores an edit with no expense and no open question', async () => {
