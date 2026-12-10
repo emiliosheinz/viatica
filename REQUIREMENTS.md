@@ -84,7 +84,8 @@ Each message is classified into a typed action (intent): ADD_EXPENSE, EDIT_EXPEN
 - The user sets a budget and its starting month (e.g., "from January on, our budget is 15 thousand").
 - The budget applies to every following month until a new budget is set.
 - A month's budget is the most recent record whose effective date starts on or before that month.
-- Changing the budget doesn't rewrite past months.
+- Changing the budget doesn't rewrite past months: a budget starting before the current month is refused.
+- When a later budget already exists, the confirmation says until when the new one applies and that the later one takes over.
  
 ### FR6 — Daily limit
  

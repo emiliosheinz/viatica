@@ -6,7 +6,7 @@ import { createHandleMessage } from './bot/handle-message.ts'
 import { budgetNotes, pastDayNotes } from './budget/alerts.ts'
 import { confirmationBalance, getBalance, getMonthBalance } from './budget/daily-limit.ts'
 import { claimBudgetAlert } from './db/budget-alerts.ts'
-import { getBudgetForMonth, setBudget } from './db/budgets.ts'
+import { findNextBudget, getBudgetForMonth, setBudget } from './db/budgets.ts'
 import { createDb } from './db/client.ts'
 import { findRate, saveRates } from './db/exchange-rates.ts'
 import {
@@ -66,6 +66,7 @@ const handleMessage = createHandleMessage({
   getTimezone: () => getTimezone(db),
   setTimezone: (timezone, userId) => setTimezone(db, timezone, userId),
   setBudget: (input) => setBudget(db, input),
+  findNextBudget: (monthStart) => findNextBudget(db, monthStart),
   getMonthSummary: (now, month, filter) =>
     getMonthSummary(
       {

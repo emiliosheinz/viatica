@@ -1,5 +1,10 @@
 import { z } from 'zod'
-import { BUDGET_NOT_IN_REAIS, budgetSetReply, budgetStart } from '../budget/budgets.ts'
+import {
+  BUDGET_NOT_IN_REAIS,
+  budgetMonthClosedReply,
+  budgetSetReply,
+  budgetStart,
+} from '../budget/budgets.ts'
 import {
   type Balance,
   balanceReply,
@@ -91,6 +96,10 @@ type Deps = AddExpensesDeps & {
     userId: number
     telegramUserMessageId: number
   }) => Promise<{ monthlyAmount: string; effectiveFrom: string }>
+  /** The earliest budget effective after `monthStart` ('YYYY-MM-01'), null when none. Unwired, the confirmation does not mention one. */
+  findNextBudget?: (
+    monthStart: string,
+  ) => Promise<{ monthlyAmount: string; effectiveFrom: string } | null>
   createPendingRequest: (row: NewPendingRequest) => Promise<void>
   findPendingRequest: (
     query: Pick<PendingRequest, 'telegramBotMessageId' | 'userId' | 'type'> & { at: Date },
@@ -408,14 +417,21 @@ async function setBudget(
     await reply(BUDGET_NOT_IN_REAIS)
     return
   }
+  const today = localDay(message.sentAt, timezone)
+  const effectiveFrom = budgetStart(today, budget.month, budget.year)
+  if (effectiveFrom < `${monthOf(today)}-01`) {
+    await reply(budgetMonthClosedReply(monthOf(today)))
+    return
+  }
   const stored = await deps.setBudget({
     amount: budget.amount.toFixed(2),
-    effectiveFrom: budgetStart(localDay(message.sentAt, timezone), budget.month, budget.year),
+    effectiveFrom,
     userId,
     telegramUserMessageId: message.messageId,
   })
   // A redelivery confirms what the first delivery stored, even if the model now reads it differently.
-  await reply(budgetSetReply(stored.monthlyAmount, stored.effectiveFrom))
+  const next = await deps.findNextBudget?.(stored.effectiveFrom)
+  await reply(budgetSetReply(stored.monthlyAmount, stored.effectiveFrom, next))
 }
 
 const DAILY_BALANCE_TODAY_ONLY = 'O saldo diário é só para hoje.'
