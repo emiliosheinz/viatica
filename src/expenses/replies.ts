@@ -11,9 +11,17 @@ export type ReplyRow = {
 }
 
 export const HELP = [
-  'Envie o gasto em linguagem natural, com valor e moeda.',
+  'Gastos: escreva do seu jeito, ex.: 25 eur almoço (sem moeda eu pergunto)',
   `Categorias: ${Object.values(CATEGORY_LABELS_PT).join(', ')}`,
-  'Exemplo: 25 eur almoço',
+  'Vários gastos: almoço 50 reais e uber 20 reais',
+  'Hospedagem e voos: Airbnb 800 eur de 20/04 a 25/04',
+  'Orçamento: nosso orçamento é 15 mil a partir de janeiro',
+  'Saldo: quanto sobra hoje?',
+  'Resumo: resumo do mês',
+  'Corrigir: responda à confirmação, ex.: na verdade foi 20',
+  'Corrigir: ou edite a mensagem original no Telegram',
+  'Apagar: apaga o almoço (eu peço confirmação: sim ou não)',
+  'Fuso: estou em Lisboa',
 ].join('\n')
 
 export const TIMEZONE_NOT_RECOGNIZED =
