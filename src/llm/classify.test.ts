@@ -210,6 +210,18 @@ describe('classify usage periods', () => {
   })
 })
 
+describe('classify GET_TIMEZONE', () => {
+  it('returns the intent the model picked', async () => {
+    const getTimezone: Classification = { intent: 'GET_TIMEZONE', items: [] }
+    const { classify } = createClassifier({
+      primary: answering(getTimezone),
+      fallback: answering(help),
+    })
+
+    await expect(classify(input)).resolves.toEqual(getTimezone)
+  })
+})
+
 describe('classify SET_TIMEZONE', () => {
   const setTimezone: Classification = {
     intent: 'SET_TIMEZONE',
@@ -230,6 +242,10 @@ describe('classify SET_TIMEZONE', () => {
     ['SET_TIMEZONE with no timezone', { intent: 'SET_TIMEZONE', items: [] }],
     ['SET_TIMEZONE with an empty timezone', { ...setTimezone, timezone: ' ' }],
     ['HELP with a timezone', { intent: 'HELP', items: [], timezone: 'Europe/Lisbon' }],
+    [
+      'GET_TIMEZONE with a timezone',
+      { intent: 'GET_TIMEZONE', items: [], timezone: 'Europe/Lisbon' },
+    ],
   ])('uses the fallback when the primary returns %s', async (_, output) => {
     const fallback = answering(help)
     const { classify } = createClassifier({ primary: answering(output), fallback })

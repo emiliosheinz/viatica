@@ -311,7 +311,7 @@ describe('createHandleMessage', () => {
     ])
   })
 
-  it.each(INTENTS.filter((intent) => intent !== 'HELP'))(
+  it.each(INTENTS.filter((intent) => intent !== 'HELP' && intent !== 'GET_TIMEZONE'))(
     'sends and stores nothing for %s without items',
     async (intent) => {
       const s = setup({ classification: { intent, items: [] } as Classification })

@@ -67,6 +67,7 @@ import {
   QUESTION_EXPIRED,
   REQUEST_EXPIRED,
   TIMEZONE_NOT_RECOGNIZED,
+  timezoneReply,
   timezoneSetReply,
 } from '../expenses/replies.ts'
 import {
@@ -211,12 +212,23 @@ export function createHandleMessage({
   }
 }
 
+/** '/start' and '/help', with an optional '@botname' and any trailing text: answered without the classifier. */
+const HELP_COMMAND = /^\/(start|help)(@\w+)?(\s|$)/i
+
 /** Routes a message that answers no open question: a parsed or classified expense, edit, delete or query. */
 async function handleNewMessage(
   deps: ClockedDeps,
   input: { userId: number; message: TelegramMessage; timezone: string },
 ) {
   const { userId, message, timezone } = input
+  if (HELP_COMMAND.test(message.text)) {
+    await deps.sendMessage({
+      chatId: message.chatId,
+      text: HELP,
+      replyToMessageId: message.messageId,
+    })
+    return
+  }
   const linked = await linkedExpenses(deps, message)
   if (linked.length === 0) {
     const simple = parseSimple(message.text)
@@ -273,6 +285,14 @@ async function handleNewMessage(
     await deps.sendMessage({
       chatId: message.chatId,
       text: HELP,
+      replyToMessageId: message.messageId,
+    })
+    return
+  }
+  if (classification.intent === 'GET_TIMEZONE') {
+    await deps.sendMessage({
+      chatId: message.chatId,
+      text: timezoneReply(timezone, message.sentAt),
       replyToMessageId: message.messageId,
     })
     return

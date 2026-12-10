@@ -9,6 +9,7 @@ export const INTENTS = [
   'DELETE_EXPENSE',
   'SET_BUDGET',
   'SET_TIMEZONE',
+  'GET_TIMEZONE',
   'GET_BALANCE',
   'GET_SUMMARY',
   'LIST_EXPENSES',
@@ -144,6 +145,7 @@ Intents:
 - DELETE_EXPENSE: asks to remove an expense, or says it was fully refunded (a partial refund is EDIT_EXPENSE).
 - SET_BUDGET: sets the monthly budget.
 - SET_TIMEZONE: says where they are now or which timezone to use.
+- GET_TIMEZONE: asks which timezone is set or what time it is for the bot.
 - GET_BALANCE: asks how much is left to spend.
 - GET_SUMMARY: asks for totals or a summary, also of one category or one person ('how much did we spend on food', 'how much did Ana spend').
 - LIST_EXPENSES: asks which expenses were logged lately.

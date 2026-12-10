@@ -41,6 +41,11 @@ export function timezoneSetReply(timezone: string, now: Date) {
   return `Fuso horário definido: ${timezone} (${clock(timezone).format(now)} agora).`
 }
 
+/** 'Fuso horário: Europe/Lisbon (14:05 agora).' with the time at `now` in that zone. */
+export function timezoneReply(timezone: string, now: Date) {
+  return `Fuso horário: ${timezone} (${clock(timezone).format(now)} agora).`
+}
+
 export const CURRENCY_NOT_UNDERSTOOD =
   'Não entendi a moeda. Responda com o nome ou o código, ex.: pesos argentinos ou ARS.'
 

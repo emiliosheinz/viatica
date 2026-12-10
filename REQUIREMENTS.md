@@ -48,7 +48,7 @@ The name comes from the Latin *viaticum*: the money and provisions a traveler ca
  
 ### FR1 — Intent classification
  
-Each message is classified into a typed action (intent): ADD_EXPENSE, EDIT_EXPENSE, DELETE_EXPENSE, SET_BUDGET, SET_TIMEZONE, GET_BALANCE, GET_SUMMARY, LIST_EXPENSES and HELP. Messages that don't fit are ignored or answered with help. When the classifier fails on a new message, the bot replies that it did not understand and points to /help.
+Each message is classified into a typed action (intent): ADD_EXPENSE, EDIT_EXPENSE, DELETE_EXPENSE, SET_BUDGET, SET_TIMEZONE, GET_TIMEZONE, GET_BALANCE, GET_SUMMARY, LIST_EXPENSES and HELP. Messages that don't fit are ignored or answered with help. When the classifier fails on a new message, the bot replies that it did not understand and points to /help. `/start` and `/help` (also `/start@botname`) always reply with the help text, without the classifier.
  
 ### FR2 — Add expense
  
@@ -112,7 +112,7 @@ Fixed list, shown to users in Portuguese: alimentação, transporte, hospedagem,
 ### FR9 — Time zone
  
 - A single time zone for both users defines when the day starts and ends.
-- Changed by messaging the bot (e.g., "we're in Lisbon now"), via the SET_TIMEZONE action.
+- Changed by messaging the bot (e.g., "we're in Lisbon now"), via the SET_TIMEZONE action. Asking which time zone is set (GET_TIMEZONE) answers with the current zone and its local time.
 - Expenses store timestamps in UTC; each expense's day is computed in the time zone in effect when it happened.
  
 ### FR10 — Exchange rates
