@@ -57,11 +57,14 @@ export function editedFields(
   }
   // Reais charged for a foreign-currency expense correct its rate, never its currency.
   const correctsRate = changes.correctedBrlAmount != null && expense.originalCurrency !== 'BRL'
-  const currency =
-    (correctsRate && changes.currency === 'BRL' ? null : changes.currency) ??
-    expense.originalCurrency
+  // An amount in reais (stated as BRL, or the charge itself) is that charge, not a new foreign total.
+  const amountInReais =
+    correctsRate && (changes.currency === 'BRL' || changes.amount === changes.correctedBrlAmount)
+  const currency = (amountInReais ? null : changes.currency) ?? expense.originalCurrency
   // Reais charged for a BRL expense are simply its new amount.
-  const amount = changes.amount ?? (currency === 'BRL' ? changes.correctedBrlAmount : null)
+  const amount =
+    (amountInReais ? null : changes.amount) ??
+    (currency === 'BRL' ? changes.correctedBrlAmount : null)
   return {
     originalAmount: amount != null ? amount.toFixed(2) : expense.originalAmount,
     originalCurrency: currency,

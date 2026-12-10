@@ -229,4 +229,22 @@ describe('correcting an expense in reais', () => {
       exchangeRate: '5.50000000',
     })
   })
+
+  it('keeps the foreign total when the model also sends the reais as the amount', async () => {
+    for (const changes of [
+      { correctedBrlAmount: 132, amount: 132 },
+      { correctedBrlAmount: 132, amount: 132, currency: 'BRL' },
+    ]) {
+      const { post, updates } = setup({ linked: [eur], classification: edit(changes) })
+
+      await post(reply('na verdade foi 132 reais'))
+
+      expect(updates[0]?.changes).toMatchObject({
+        originalAmount: '25.00',
+        originalCurrency: 'EUR',
+        baseAmount: '132.00',
+        exchangeRate: '5.28000000',
+      })
+    }
+  })
 })
