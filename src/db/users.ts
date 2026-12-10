@@ -11,8 +11,7 @@ export async function findUserByTelegramId(db: Database['db'], telegramUserId: n
   return user
 }
 
-/** The names of every allowed user, so the classifier can tell who a question is about. */
-export async function findUserNames(db: Database['db']) {
-  const rows = await db.select({ name: users.name }).from(users)
-  return rows.map((row) => row.name)
+/** The allowed users, oldest first. */
+export async function listUsers(db: Database['db']) {
+  return db.select({ id: users.id, name: users.name }).from(users).orderBy(users.id)
 }

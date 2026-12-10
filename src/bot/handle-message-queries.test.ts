@@ -31,8 +31,8 @@ function setup(classification: Classification) {
       messageId: 777,
     }),
   )
-  const classify = vi.fn(async (_input: { people?: string[] }) => classification)
-  const getMonthSummary = vi.fn(async (_now: Date, filter?: unknown) =>
+  const classify = vi.fn(async (_input: { users?: string[] }) => classification)
+  const getMonthSummary = vi.fn(async (_now: Date, _month?: string, filter?: unknown) =>
     filter ? { ...summary, total: 10_000 } : summary,
   )
   const app = createApp({
@@ -55,7 +55,10 @@ function setup(classification: Classification) {
       findPendingRequest: async () => undefined,
       deletePendingRequest: vi.fn(),
       getMonthSummary,
-      findUserNames: async () => ['Emilio', 'Eduarda'],
+      listUsers: async () => [
+        { id: 1, name: 'Emilio' },
+        { id: 2, name: 'Eduarda' },
+      ],
       findGroupLatestExpenses: async () => latest,
     }),
   })
@@ -90,8 +93,8 @@ describe('filtered questions', () => {
 
     await s.post('quanto a Duda gastou?')
 
-    expect(s.classify.mock.calls[0]?.[0].people).toEqual(['Emilio', 'Eduarda'])
-    expect(s.getMonthSummary).toHaveBeenCalledWith(new Date(1_796_817_600 * 1000), {
+    expect(s.classify.mock.calls[0]?.[0].users).toEqual(['Emilio', 'Eduarda'])
+    expect(s.getMonthSummary).toHaveBeenCalledWith(new Date(1_796_817_600 * 1000), undefined, {
       category: null,
       person: 'Eduarda',
     })
@@ -104,6 +107,20 @@ describe('filtered questions', () => {
     await s.post('quanto gastamos com comida esse mês?')
 
     expect(s.replies()).toEqual(['Gastos com alimentação em dezembro de 2026: R$ 100,00'])
+  })
+
+  it('narrows the month the question names', async () => {
+    const s = setup({
+      ...summaryWith({ category: 'food', person: null }),
+      period: { month: '2026-11', day: null },
+    })
+
+    await s.post('quanto gastamos com comida em novembro?')
+
+    expect(s.getMonthSummary).toHaveBeenCalledWith(new Date(1_796_817_600 * 1000), '2026-11', {
+      category: 'food',
+      person: null,
+    })
   })
 
   it('ignores a person who is not a user', async () => {

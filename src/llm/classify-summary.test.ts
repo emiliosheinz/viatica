@@ -25,7 +25,7 @@ const byPerson: Classification = {
 }
 
 describe('classify summary questions', () => {
-  it('lists the people and returns the filter the question names', async () => {
+  it('lists the group members and returns the filter the question names', async () => {
     const primary = answering(byPerson)
     const { classify } = createClassifier({ primary, fallback: answering(byPerson) })
 
@@ -33,10 +33,12 @@ describe('classify summary questions', () => {
       text: 'quanto a Duda gastou?',
       now: new Date('2026-12-10T11:00:00Z'),
       timezone: 'Europe/Lisbon',
-      people: ['Emilio', 'Eduarda'],
+      users: ['Emilio', 'Eduarda'],
     })
 
     expect(result).toEqual(byPerson)
-    expect(JSON.stringify(primary.doGenerateCalls[0]?.prompt)).toContain('People: Emilio, Eduarda')
+    expect(JSON.stringify(primary.doGenerateCalls[0]?.prompt)).toContain(
+      'Group members: Emilio, Eduarda',
+    )
   })
 })

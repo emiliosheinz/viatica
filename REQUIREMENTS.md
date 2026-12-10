@@ -54,8 +54,9 @@ Each message is classified into a typed action (intent): ADD_EXPENSE, EDIT_EXPEN
  
 - Extract amount, currency, category, description, author and date (default: now). If the message has no currency, nothing is saved: the bot asks for the currency by replying to the message (e.g., "Which currency? Reais, euros, dollars…"). The answer only counts as a reply to the bot's question, sent within 10 minutes; then the expense is recorded. After that, the request expires and the message is discarded.
 - A message with several expenses (e.g., "lunch 50 reais and uber 20 reais") creates one expense per item, confirmed together in a single reply.
+- The author is the sender, unless the message says the other user paid (e.g., "Duda paid for dinner, 60 reais"): then that item is recorded under them and its confirmation line ends with "· pago por <name>". The LLM gets the users' stored names and maps nicknames to them; a name that matches no user (ignoring case and accents, on the full stored name or its first word) leaves the sender as author. Questions about the message (currency, dates) are still asked to and answered by the sender.
 - Convert to Brazilian reais (BRL), the base currency, keeping the original amount, the original currency and the rate used.
-- Reply with a short confirmation and the day's remaining balance.
+- Reply with a short confirmation, the day's remaining balance and the month's remaining balance.
 - Store the ID of the bot's confirmation message with the expense.
 - With no budget set, expenses are recorded normally and the confirmation says "No budget set".
  
@@ -63,16 +64,18 @@ Each message is classified into a typed action (intent): ADD_EXPENSE, EDIT_EXPEN
  
 - If the user replies to the bot's confirmation (e.g., "actually it was 20"), edit exactly that record.
 - If the user edits the original message in Telegram (edited_message event), the linked expense is updated with the new data.
-- If it's neither a reply nor an edit, the LLM receives the author's latest expenses (with IDs) and picks which one to change.
+- An edit can also change who paid ("a Duda que pagou", "eu paguei"): the expense moves to that user, named the same way as in FR2. An edited original message that no longer names another payer moves it back to the sender.
+- If it's neither a reply nor an edit, the LLM receives the author's expenses from the last 31 days, newest first, up to 100 (with IDs) and picks which one to change.
 - When there's ambiguity, the bot confirms which record it will change before applying it.
 - Partial refund (e.g., a cancelled flight with part of the amount returned): edit the expense to the net amount. Full refund: delete the expense (FR4).
 - Expenses from closed months can't be edited or deleted. Advance purchases for future months remain editable.
+- A new expense whose usage starts in a closed month is refused: nothing from that message is saved and the bot says the month is closed.
  
 ### FR4 — Delete expense
  
 - Same identification logic as FR3.
 - Soft delete, preserving history.
-- Confirmation required before deleting.
+- Confirmation required before deleting. A reply to the question, or a plain "sim"/"não" while the author's question is still open, answers it.
  
 ### FR5 — Monthly budgets with effective dates
  
@@ -84,15 +87,16 @@ Each message is classified into a typed action (intent): ADD_EXPENSE, EDIT_EXPEN
 ### FR6 — Daily limit
  
 - Dynamic calculation: (month's budget − all expenses allocated to the month by usage date, including future nights already paid) ÷ remaining days, including today.
-- This way, a more expensive day is spread across the rest of the month. When the day's limit is exceeded, the bot warns, and the excess reduces the following days. The bot also warns once when the month's spending reaches 80% of the monthly budget.
+- This way, a more expensive day is spread across the rest of the month. When the day's limit is exceeded, the excess reduces the following days: confirmations then show the month's remaining balance and the new daily limit for the rest of the month instead of the day's balance. The exceeded warning appears only when the confirmed expense counts on today, so an expense for another day does not repeat it. The bot also warns once when the month's spending reaches 80% of the monthly budget.
 - Shown in every confirmation and on request ("how much is left today?").
  
 ### FR7 — Queries and summaries
  
-- Day and month balance on demand.
-- Summaries on demand only (e.g., "month summary"), with totals per person and per category. No summary is sent automatically.
-- A question about one category and/or one person (e.g., "how much did we spend on food?", "how much did Duda spend?") gets only that total for the current month. The person is matched to a registered user's name, nicknames included.
+- Day and month balance on demand. The daily balance exists only for today: a question about another day gets a note saying so, then the usual answer. A question about another month (e.g., "how much can we spend in January?") gets that month's budget, what is already committed to it and what is left, with no daily figure.
+- Summaries on demand only (e.g., "month summary"), with totals per person and per category, for the current month or the month the question names (e.g., "January summary"). No summary is sent automatically.
+- A question about one category and/or one person (e.g., "how much did we spend on food?", "how much did Duda spend?") gets only that total for the current month or the month the question names. The person is matched to a registered user's name, nicknames included.
 - "Latest expenses" lists the group's 10 most recently logged expenses, newest first, each with its day, description and amount.
+- A month named without a year is its occurrence closest to today.
  
 ### FR8 — Categories
  
@@ -118,8 +122,8 @@ Expenses count in the period they are used, not on the purchase date. E.g., flig
 - Each expense stores the purchase date and the usage period (usage_start, usage_end). With no future date in the message, the usage period is the purchase day.
 - Stays are spread per night. E.g., an Airbnb from 4/20 to 5/20 counts 10 nights in April and 20 in May, spread over the days of the stay.
 - Flights count in full on the day of the outbound flight.
-- The LLM extracts the period from the message (e.g., "Airbnb Lisbon 4200 reais from 4/20 to 5/20"). If the period is vague (e.g., "Airbnb April"), the bot asks for the dates, as it does with the currency.
-- The confirmation of a future expense shows the usage month and how much is already committed in it (e.g., "Logged for April. April already has BRL 7,300 committed out of BRL 15,000").
+- The LLM extracts the period from the message (e.g., "Airbnb Lisbon 4200 reais from 4/20 to 5/20"). If the period is vague (e.g., "Airbnb April"), the bot asks for the dates, as it does with the currency. The answer may use numbers ("1/02 a 28/02") or month names ("de 1 a 28 de fevereiro"); a reply to the question that is neither dates nor another request gets a "dates not understood" reply with an example, and the question stays open.
+- The confirmation of a future expense shows the usage month and how much is already committed in it (e.g., "Logged for April. April already has BRL 7,300 committed out of BRL 15,000"). A past-dated expense (usage day before today in the group timezone) also says which day it counts for (e.g., "Lançado para 09/12", with the year when it is not the current one).
 - The 80% alert also applies to future months and fires at the time of the advance purchase.
 - The purchase date is kept for a future cash-flow report (how much left the account each month).
  

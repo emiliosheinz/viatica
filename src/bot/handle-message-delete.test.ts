@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createApp } from '../app.ts'
-import type { DailyBalance } from '../budget/daily-limit.ts'
 import type { ExpenseChanges, NewExpense, StoredExpense } from '../db/expenses.ts'
 import type { NewPendingRequest, PendingRequest } from '../db/pending-requests.ts'
 import type { Classification } from '../llm/classify.ts'
@@ -119,11 +118,7 @@ function setup({
       softDeleteExpenses: async (ids) => {
         softDeleted.push(ids)
       },
-      getDailyBalance: async (): Promise<DailyBalance | null> => ({
-        dailyLimit: 50_000,
-        spentToday: 18_750,
-        leftToday: 31_250,
-      }),
+      balanceLines: async () => ['Restam hoje: R$ 312,50', 'Restam no mês: R$ 9.000,00'],
       budgetNotes,
       findExpensesByBotMessage: async (botMessageId) =>
         botMessageId === confirmationId ? linked : [],
@@ -200,7 +195,7 @@ describe('deleting an expense by replying to its confirmation', () => {
     expect(softDeleted).toEqual([[7]])
     expect(sendMessage).toHaveBeenCalledWith({
       chatId: -100123,
-      text: 'Gasto apagado.\nRestam hoje: R$ 312,50',
+      text: 'Gasto apagado.\nRestam hoje: R$ 312,50\nRestam no mês: R$ 9.000,00',
       replyToMessageId: 42,
     })
     expect(closed).toEqual([{ telegramBotMessageId: questionId, userId: 1 }])

@@ -31,7 +31,12 @@ export const editChangesSchema = z.object({
   // The bot subtracts it from the target expense, which the model may not know yet.
   refundAmount: z.number().positive().max(999_999_999.99).multipleOf(0.01).nullish(),
   correctedBrlAmount: z.number().positive().max(999_999_999.99).multipleOf(0.01).nullish(),
+  // A Group members name, or SENDER_PAID; the bot only trusts a name it finds among the users.
+  paidBy: z.string().trim().min(1).nullish(),
 })
+
+/** The `paidBy` of an edit that says the sender paid, since the model is not told the sender's name. */
+export const SENDER_PAID = 'me'
 
 const classificationSchema = z
   .object({
@@ -39,7 +44,8 @@ const classificationSchema = z
     items: z.array(
       z.object({
         // Whole cents up to the simple parser's cap, so the amount stores exactly as numeric(14, 2).
-        amount: z.number().positive().max(999_999_999.99).multipleOf(0.01),
+        // Null when the message states none, so the model never has to invent one.
+        amount: z.number().positive().max(999_999_999.99).multipleOf(0.01).nullable(),
         currency: z
           .string()
           .regex(/^[A-Z]{3}$/)
@@ -51,6 +57,8 @@ const classificationSchema = z
         usageStart: z.iso.date().nullish(),
         usageEnd: z.iso.date().nullish(),
         periodVague: z.boolean().nullish(),
+        // Optional so models may leave it out; add-expenses only trusts a name it finds among the users.
+        paidBy: z.string().trim().min(1).nullish(),
       }),
     ),
     // Optional so replies for other intents may leave it out. Checked against the runtime's IANA list
@@ -70,6 +78,16 @@ const classificationSchema = z
       .nullish(),
     // Optional so replies for other intents may leave it out. Only the fields the message changes.
     changes: editChangesSchema.nullish(),
+    // Optional: only balance and summary questions about a named month or day fill it.
+    period: z
+      .object({
+        month: z
+          .string()
+          .regex(/^\d{4}-(0[1-9]|1[0-2])$/)
+          .nullish(),
+        day: z.iso.date().nullish(),
+      })
+      .nullish(),
     // Optional: only edits and deletes that do not reply to a confirmation pick their expense here.
     target: z
       .object({ expenseId: z.number().int().nullable(), candidateIds: z.array(z.number().int()) })
@@ -104,8 +122,8 @@ type ClassifyInput = {
   linkedExpense?: { amount: string; currency: string; category: string; description: string }
   /** The author's latest expenses, so an edit or delete that is not a reply can name its target. */
   recentExpenses?: RecentExpense[]
-  /** The users' names, so a question about one person names who. */
-  people?: string[]
+  /** The stored names of the group's users, so an item paid by the other one names them. */
+  users?: string[]
 }
 
 export type RecentExpense = {
@@ -131,13 +149,14 @@ Intents:
 - NONE: anything else.
 
 items is empty unless the intent is ADD_EXPENSE. For each item:
-- amount: the number spent, greater than zero, with at most two decimals.
-- currency: the ISO 4217 code only when the message states it ('reais' is BRL, '€' is EUR). When no currency is stated, or only '$' which many currencies use, use null. Never guess it.
+- amount: the number spent, greater than zero, with at most two decimals. null when the message states no amount ('took an uber'). Never guess it.
+- currency: the ISO 4217 code only when the message states it ('reais' is BRL, '€' is EUR, 'US$', 'U$' or 'dólares' is USD, '£' or 'libras' is GBP). A currency symbol or name counts wherever it sits in the message ('US$ 12', '12 US$', '6 libras'). When no currency is stated, or only a bare '$' which many currencies use (ARS, CLP, COP, MXN, UYU, USD), use null. Never guess it.
 - category: one of ${CATEGORIES.join(', ')}. Use other when in doubt.
 - description: a few words from the message describing the item, in the message's language.
 - date: YYYY-MM-DD when the message names the day the money was spent ('yesterday', 'on friday', 'March 3'), counted from Today. A bare weekday means its most recent occurrence, today included. null when the message names no such day, which means now. Days of a stay or a flight are not this date.
 - usageStart, usageEnd: YYYY-MM-DD days the expense is used, only when the message gives them. A stay (hotel, Airbnb, hostel) has usageStart = check-in and usageEnd = check-out. A flight, round trips included, has usageStart = usageEnd = the outbound day. Dates are day/month ('20/04' is April 20); without a year, usageStart is the occurrence closest to Today and usageEnd the first occurrence on or after usageStart, so '28/12 to 05/01' crosses into the next year. null when the message gives no usage days.
 - periodVague: true only when the message hints at a usage period without giving its days ('Airbnb in April', 'hotel next week'); otherwise false.
+- paidBy: when the message says another person paid ('Duda paid for dinner'), that person's name exactly as written in Group members, mapping a nickname or short name to the listed name it stands for. null when the sender paid, no payer is named, or the payer is not one of the Group members.
 
 timezone is null unless the intent is SET_TIMEZONE. Then it is the IANA name for the place or zone the message gives ('Lisbon' is Europe/Lisbon, 'Bogotá' is America/Bogota). For a country with several zones, use the zone of its capital.
 
@@ -152,6 +171,11 @@ changes is null unless the intent is EDIT_EXPENSE. Then it holds only the fields
 - refundAmount: the amount given back in a partial refund ('got 10 back'), in the expense's currency.
 - currency, category, description, date, usageStart, usageEnd: as for items.
 - correctedBrlAmount: the amount in reais actually charged, when the message gives it for an expense in another currency ('actually it was 132 reais' replying to a EUR expense). Then leave currency out, and leave amount out unless the message also gives a new amount in the expense's own currency ('it was 20 euros, 110 reais on the card').
+- paidBy: only when the message corrects who paid. The payer's name as for items ('Duda paid that one'), or '${SENDER_PAID}' when the sender says they paid it ('I paid', 'eu paguei').
+
+period is null unless the intent is GET_BALANCE or GET_SUMMARY and the message names a month or a day other than 'today' or 'this month'. Then:
+- month: YYYY-MM of the month the message names ('janeiro', 'next month'). Without a year, the occurrence closest to Today. null when it names only a day.
+- day: YYYY-MM-DD of the specific day the message names ('no dia 24', 'tomorrow'); without a month or year, the occurrence closest to Today. Only for GET_BALANCE; else null.
 
 target is null unless the intent is EDIT_EXPENSE or DELETE_EXPENSE and Recent expenses are listed. Then:
 - expenseId: the id of the one listed expense the message refers to, or null when none or several could fit.
@@ -159,7 +183,7 @@ target is null unless the intent is EDIT_EXPENSE or DELETE_EXPENSE and Recent ex
 
 summaryFilter is null unless the intent is GET_SUMMARY. Then:
 - category: the one category the question is about, else null.
-- person: the one name from People the question is about, written exactly as listed (a nickname or short form counts), else null.`
+- person: the one name from Group members the question is about, written exactly as listed (a nickname or short form counts), else null.`
 
 /**
  * Classifies a message and extracts its expense items. Tries the primary model, then the fallback once
@@ -177,7 +201,7 @@ export function createClassifier({
 }) {
   async function run(
     model: LanguageModel,
-    { text, now, timezone, linkedExpense, recentExpenses, people }: ClassifyInput,
+    { text, now, timezone, linkedExpense, recentExpenses, users }: ClassifyInput,
   ) {
     const { output } = await generateText({
       model,
@@ -185,6 +209,7 @@ export function createClassifier({
       instructions: INSTRUCTIONS,
       prompt: [
         `Today: ${localDay(now, timezone)} (${weekday(now, timezone)}) in ${timezone}`,
+        ...(users?.length ? [`Group members: ${users.join(', ')}`] : []),
         ...(linkedExpense
           ? [
               `Replying to expense: ${linkedExpense.amount} ${linkedExpense.currency}, ${linkedExpense.category}, ${linkedExpense.description}`,
@@ -198,7 +223,6 @@ export function createClassifier({
               ),
             ]
           : []),
-        ...(people?.length ? [`People: ${people.join(', ')}`] : []),
         `Message: ${text}`,
       ].join('\n'),
       // The timeout covers retries too; failing fast leaves time for the fallback.

@@ -60,7 +60,12 @@ describe('editedFields', () => {
       purchasedAt: new Date('2026-12-09T15:00:00Z'),
       usageStart: '2026-12-09',
       usageEnd: '2026-12-09',
+      userId: 1,
     })
+  })
+
+  it('records the expense under the payer the edit names', () => {
+    expect(editedFields(expense(), {}, tz, 2).userId).toBe(2)
   })
 
   it('moves a usage day that was the purchase day along with a new date', () => {

@@ -49,6 +49,7 @@ export type ExpenseChanges = Partial<
     | 'purchasedAt'
     | 'usageStart'
     | 'usageEnd'
+    | 'userId'
   >
 >
 
@@ -62,11 +63,12 @@ export async function updateExpense(db: Database['db'], id: number, changes: Exp
   return row
 }
 
-/** The author's latest live expenses, newest first; the whole group's without an author. */
+/** The author's latest live expenses (the whole group's without an author) created since `since` (all time when omitted), newest first. */
 export async function findLatestExpenses(
   db: Database['db'],
   userId: number | undefined,
   limit: number,
+  since?: Date,
 ) {
   return db
     .select()
@@ -75,6 +77,7 @@ export async function findLatestExpenses(
       and(
         userId === undefined ? undefined : eq(expenses.userId, userId),
         isNull(expenses.deletedAt),
+        since && gte(expenses.createdAt, since),
       ),
     )
     .orderBy(desc(expenses.createdAt), desc(expenses.id))

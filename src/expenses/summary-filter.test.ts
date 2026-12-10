@@ -19,10 +19,11 @@ const rows = [
   row({ userName: 'Bia', baseAmount: null, conversionStatus: 'pending' }),
 ]
 
-const summaryOf = (filter?: Parameters<typeof getMonthSummary>[2]) =>
+const summaryOf = (filter?: Parameters<typeof getMonthSummary>[3]) =>
   getMonthSummary(
     { getTimezone: async () => 'UTC', findMonthExpensesWithAuthor: async () => rows },
     new Date('2026-04-15T12:00:00Z'),
+    undefined,
     filter,
   )
 
