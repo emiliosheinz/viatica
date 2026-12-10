@@ -53,7 +53,7 @@ function parseCurrencyWord(word: string) {
 }
 
 const DATE = /(?<!\d)(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?(?!\d|\/\d)/g
-const SEPARATOR = String.raw`\s*(?:a|ao|ate|to|-|–)(?:\s+dia)?\s*`
+const SEPARATOR = String.raw`\s*(?:a|ao|ate|to|-|–)(?:\s+o)?(?:\s+dia)?\s*`
 const DATE_SEPARATOR = new RegExp(`^${SEPARATOR}$`)
 const MONTHS = [
   'janeiro',
@@ -114,9 +114,13 @@ export function parseDatesReply(reply: string, today: string) {
   const dates = [...text.matchAll(DATE)]
   const [first, second] = dates
   if (!first || dates.length > 2) return undefined
+  // A day left without a month ('1 de fevereiro a 28', '1 e 28/02') is a period read wrong, not a one-day stay.
+  if (/\d/.test(text.replace(DATE, ''))) return undefined
   if (second && !DATE_SEPARATOR.test(text.slice(first.index + first[0].length, second.index))) {
     return undefined
   }
+
+  if (second?.[3] && !first[3]) return periodInEndYear(first, second)
 
   const todayYear = Number(today.slice(0, 4))
   const start = resolveStart(first, today, todayYear)
@@ -132,6 +136,18 @@ export function parseDatesReply(reply: string, today: string) {
     .map((year) => isoDay(year, Number(endMonth), Number(endDay)))
     .find((day) => day !== undefined && day >= start)
   return end ? { usageStart: start, usageEnd: end } : undefined
+}
+
+/** A yearless start before an end with a year: the end's year, or the year before when the period crosses New Year. */
+function periodInEndYear(first: RegExpMatchArray, second: RegExpMatchArray) {
+  const [, startDay, startMonth] = first
+  const [, endDay, endMonth, endYear] = second
+  const end = isoDay(Number(endYear), Number(endMonth), Number(endDay))
+  if (!end) return undefined
+  const start = [Number(endYear), Number(endYear) - 1]
+    .map((year) => isoDay(year, Number(startMonth), Number(startDay)))
+    .find((day) => day !== undefined && day <= end)
+  return start ? { usageStart: start, usageEnd: end } : undefined
 }
 
 function resolveStart(match: RegExpMatchArray, today: string, todayYear: number) {

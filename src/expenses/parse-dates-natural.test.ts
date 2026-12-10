@@ -36,3 +36,23 @@ describe('parseDatesReply with spelled-out dates', () => {
     },
   )
 })
+
+describe('parseDatesReply with a partial reply', () => {
+  it.each(['1 de fevereiro a 28', '1 e 28/02', 'dias 1 e 28 de fevereiro'])(
+    'reads no period in %j, which leaves a day without its month',
+    (text) => {
+      expect(parseDatesReply(text, today)).toBeUndefined()
+    },
+  )
+
+  it('reads "até o dia" as a separator', () => {
+    expect(parseDatesReply('1 até o dia 28/02', today)).toEqual(period('2027-02-01', '2027-02-28'))
+  })
+
+  it('dates the start in the year stated only on the end', () => {
+    expect(parseDatesReply('1 de fevereiro a 28 de fevereiro de 2028', today)).toEqual(
+      period('2028-02-01', '2028-02-28'),
+    )
+    expect(parseDatesReply('28/12 a 03/01/2028', today)).toEqual(period('2027-12-28', '2028-01-03'))
+  })
+})
