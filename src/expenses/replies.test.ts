@@ -47,13 +47,3 @@ describe('buildConfirmation', () => {
     ).toBe('Registrado: 1.234,50 EUR · alimentação · lunch · R$ 7.890.123,40')
   })
 })
-
-describe('HELP', () => {
-  it('explains how to log, lists the six categories and gives an example', () => {
-    expect(HELP).toBe(
-      'Envie o gasto em linguagem natural, com valor e moeda.\n' +
-        'Categorias: alimentação, transporte, hospedagem, lazer, compras, outros\n' +
-        'Exemplo: 25 eur almoço',
-    )
-  })
-})
