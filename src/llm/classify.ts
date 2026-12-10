@@ -125,7 +125,7 @@ Intents:
 
 items is empty unless the intent is ADD_EXPENSE. For each item:
 - amount: the number spent, greater than zero, with at most two decimals. null when the message states no amount ('took an uber'). Never guess it.
-- currency: the ISO 4217 code only when the message states it ('reais' is BRL, '€' is EUR). When no currency is stated, or only '$' which many currencies use, use null. Never guess it.
+- currency: the ISO 4217 code only when the message states it ('reais' is BRL, '€' is EUR, 'US$', 'U$' or 'dólares' is USD, '£' or 'libras' is GBP). A currency symbol or name counts wherever it sits in the message ('US$ 12', '12 US$', '6 libras'). When no currency is stated, or only a bare '$' which many currencies use (ARS, CLP, COP, MXN, UYU, USD), use null. Never guess it.
 - category: one of ${CATEGORIES.join(', ')}. Use other when in doubt.
 - description: a few words from the message describing the item, in the message's language.
 - date: YYYY-MM-DD when the message names the day the money was spent ('yesterday', 'on friday', 'March 3'), counted from Today. A bare weekday means its most recent occurrence, today included. null when the message names no such day, which means now. Days of a stay or a flight are not this date.
