@@ -53,6 +53,7 @@ type Deps = AddExpensesDeps & {
     timezone: string
     linkedExpense?: { amount: string; currency: string; category: string; description: string }
     recentExpenses?: RecentExpense[]
+    users?: string[]
   }) => Promise<Classification>
   getTimezone: () => Promise<string>
   setTimezone: (timezone: string, userId: number) => Promise<string>
@@ -109,7 +110,7 @@ export function createHandleMessage({
 
     const stored = await deps.findExpensesByMessage(message.messageId)
     if (stored.length > 0) {
-      await confirmExpenses(deps, message, stored)
+      await confirmExpenses(deps, message, stored, user.id)
       // An answer that completed an expense may have crashed before closing its question.
       const answered = answeredType(message.text, message.sentAt)
       if (message.replyToMessageId !== undefined && answered) {
@@ -275,8 +276,10 @@ async function classifyOrLog(
   deps: ClockedDeps,
   input: Omit<Parameters<Deps['classify']>[0], 'now'> & { now?: Date },
 ) {
+  // Outside the try: a database failure bubbles so Telegram redelivers, unlike a model failure.
+  const users = deps.listUsers ? (await deps.listUsers()).map((user) => user.name) : undefined
   try {
-    return await deps.classify({ ...input, now: input.now ?? deps.now() })
+    return await deps.classify({ ...input, users, now: input.now ?? deps.now() })
   } catch (error) {
     const reason = error instanceof Error ? `${error.name}: ${error.message}` : 'unknown error'
     console.error(`handle-message: classify failed (${reason})`)

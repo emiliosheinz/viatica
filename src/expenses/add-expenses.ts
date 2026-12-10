@@ -21,6 +21,30 @@ export type ExpenseItem = {
   usageEnd?: string | null
   /** The message hints at a period without giving its days ('Airbnb April'). */
   periodVague?: boolean | null
+  /** The user who paid, by name, when the message says it was not the sender; see `findPayer`. */
+  paidBy?: string | null
+}
+
+type User = { id: number; name: string }
+
+const fold = (text: string) =>
+  text
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .trim()
+    .toLowerCase()
+
+/**
+ * The one user whose stored name, or its first word, is `name` ignoring case and accents; undefined
+ * when none or several match, so the expense stays with the sender instead of a guess.
+ */
+export function findPayer(users: User[], name: string) {
+  const wanted = fold(name)
+  const matches = users.filter((user) => {
+    const stored = fold(user.name)
+    return stored === wanted || stored.split(/\s+/)[0] === wanted
+  })
+  return matches.length === 1 ? matches[0] : undefined
 }
 
 const usagePeriodSchema = z
@@ -71,6 +95,8 @@ type ConfirmDeps = {
     replyToMessageId?: number
   }) => Promise<{ messageId: number }>
   setBotMessageId: (ids: number[], botMessageId: number) => Promise<void>
+  /** The allowed users. Unwired, every expense is recorded under the sender and no payer is shown. */
+  listUsers?: () => Promise<User[]>
   /** When given, every confirmation ends with the balance line; null means no budget for the month. */
   getDailyBalance?: () => Promise<DailyBalance | null>
   /** When given, the budget lines for the confirmed rows (future-month and 80% alerts) follow the balance line. */
@@ -83,13 +109,24 @@ type Deps = ConfirmDeps & {
   findExpensesByMessage: (telegramUserMessageId: number) => Promise<StoredExpense[]>
 }
 
-/** The confirmation of the rows, then the balance line and budget notes when their deps are wired. */
+/**
+ * The confirmation of the rows, naming the payer of rows not recorded under `senderId`, then the
+ * balance line and budget notes when their deps are wired.
+ */
 export async function confirmationText(
-  deps: Pick<ConfirmDeps, 'getDailyBalance' | 'budgetNotes'>,
+  deps: Pick<ConfirmDeps, 'getDailyBalance' | 'budgetNotes' | 'listUsers'>,
   rows: StoredExpense[],
   verb?: string,
+  senderId?: number,
 ) {
-  const lines = [buildConfirmation(rows, verb)]
+  const others = rows.some((row) => senderId !== undefined && row.userId !== senderId)
+  const users = others && deps.listUsers ? await deps.listUsers() : []
+  const named = rows.map((row) => ({
+    ...row,
+    paidBy:
+      row.userId === senderId ? undefined : users.find((user) => user.id === row.userId)?.name,
+  }))
+  const lines = [buildConfirmation(named, verb)]
   if (deps.getDailyBalance) lines.push(balanceLine(await deps.getDailyBalance()))
   if (deps.budgetNotes) lines.push(...(await deps.budgetNotes(rows)))
   return lines.join('\n')
@@ -104,13 +141,15 @@ export async function confirmExpenses(
   deps: ConfirmDeps,
   message: Pick<TelegramMessage, 'chatId' | 'messageId'>,
   storedRows: StoredExpense[],
+  /** The user who sent the message; rows recorded under someone else name them. */
+  senderId?: number,
 ) {
   const unreplied = storedRows
     .filter((row) => row.telegramBotMessageId === null)
     .sort((a, b) => a.itemIndex - b.itemIndex)
   if (unreplied.length === 0) return
 
-  const text = await confirmationText(deps, unreplied)
+  const text = await confirmationText(deps, unreplied, undefined, senderId)
   const { messageId } = await deps.sendMessage({
     chatId: message.chatId,
     text,
@@ -123,8 +162,9 @@ export async function confirmExpenses(
 }
 
 /**
- * Converts every item to BRL, stores one row per item, then confirms the stored rows in one reply.
- * Saves and sends nothing when any item has no currency.
+ * Converts every item to BRL, stores one row per item under its payer (the sender unless the item
+ * names another user), then confirms the stored rows in one reply. Saves and sends nothing when any
+ * item has no currency.
  */
 export async function addExpenses(
   deps: Deps,
@@ -133,6 +173,7 @@ export async function addExpenses(
   const { userId, message, items, timezone } = input
   if (items.some((item) => item.currency === null)) return
 
+  const users = deps.listUsers && items.some((item) => item.paidBy) ? await deps.listUsers() : []
   const rows: NewExpense[] = []
   for (const [itemIndex, item] of items.entries()) {
     const currency = item.currency as string
@@ -143,7 +184,7 @@ export async function addExpenses(
     const purchaseDay = item.date ?? localDay(purchasedAt, timezone)
     const usage = statedUsage(item) ?? { usageStart: purchaseDay, usageEnd: purchaseDay }
     rows.push({
-      userId,
+      userId: (item.paidBy && findPayer(users, item.paidBy)?.id) || userId,
       originalAmount: item.amount.toFixed(2),
       originalCurrency: currency,
       baseAmount: conversion.status === 'converted' ? conversion.baseAmount.toFixed(2) : null,
@@ -160,5 +201,5 @@ export async function addExpenses(
 
   await deps.insertExpenses(rows)
   const stored = await deps.findExpensesByMessage(message.messageId)
-  await confirmExpenses(deps, message, stored)
+  await confirmExpenses(deps, message, stored, userId)
 }

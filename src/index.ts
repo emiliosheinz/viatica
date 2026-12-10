@@ -28,7 +28,7 @@ import {
 } from './db/pending-requests.ts'
 import { getTimezone, setTimezone } from './db/settings.ts'
 import { claimUpdate, releaseUpdate } from './db/updates.ts'
-import { findUserByTelegramId } from './db/users.ts'
+import { findUserByTelegramId, listUsers } from './db/users.ts'
 import { parseEnv } from './env.ts'
 import { getMonthSummary } from './expenses/summary.ts'
 import { convertToBrl } from './fx/convert.ts'
@@ -91,6 +91,7 @@ const handleMessage = createHandleMessage({
   softDeleteExpenses: (ids) => softDeleteExpenses(db, ids),
   findLatestExpenses: (userId) => findLatestExpenses(db, userId, RECENT_EXPENSE_LIMIT),
   findLiveExpensesByIds: (ids) => findLiveExpensesByIds(db, ids),
+  listUsers: () => listUsers(db),
   getDailyBalance: () => getDailyBalance(balanceDeps, new Date()),
   getBalance: () => getBalance(balanceDeps, new Date()),
   budgetNotes: (rows) =>
