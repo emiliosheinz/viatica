@@ -63,6 +63,7 @@ const classificationSchema = z
         date: z.iso.date().nullish(),
         usageStart: z.iso.date().nullish(),
         usageEnd: z.iso.date().nullish(),
+        correctedBrlAmount: z.number().positive().max(999_999_999.99).multipleOf(0.01).nullish(),
       })
       .nullish(),
   })
@@ -123,7 +124,8 @@ budget is null unless the intent is SET_BUDGET. Then:
 
 changes is null unless the intent is EDIT_EXPENSE. Then it holds only the fields the message changes, each with the same meaning as in items; leave out the others:
 - amount: the new total. A partial refund ('got 10 back') is the replied expense's amount minus the refund.
-- currency, category, description, date, usageStart, usageEnd: as for items.`
+- currency, category, description, date, usageStart, usageEnd: as for items.
+- correctedBrlAmount: the amount in reais actually charged, when the message gives it for an expense in another currency ('actually it was 132 reais' replying to a EUR expense). Then leave currency out, and leave amount out unless the message also gives a new amount in the expense's own currency ('it was 20 euros, 110 reais on the card').`
 
 /**
  * Classifies a message and extracts its expense items. Tries the primary model, then the fallback once
