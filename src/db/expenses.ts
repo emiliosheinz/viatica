@@ -1,4 +1,4 @@
-import { and, eq, gt, inArray, isNull, lte, or } from 'drizzle-orm'
+import { and, eq, gt, gte, inArray, isNull, lte, or } from 'drizzle-orm'
 import type { Database } from './client.ts'
 import { expenses, users } from './schema.ts'
 
@@ -26,6 +26,25 @@ export async function setBotMessageId(db: Database['db'], ids: number[], botMess
     .update(expenses)
     .set({ telegramBotMessageId: botMessageId })
     .where(inArray(expenses.id, ids))
+}
+
+/** Live converted rows whose usage overlaps monthStart..monthEnd ('YYYY-MM-DD', inclusive). */
+export async function findMonthExpenses(db: Database['db'], monthStart: string, monthEnd: string) {
+  return db
+    .select({
+      baseAmount: expenses.baseAmount,
+      usageStart: expenses.usageStart,
+      usageEnd: expenses.usageEnd,
+    })
+    .from(expenses)
+    .where(
+      and(
+        isNull(expenses.deletedAt),
+        eq(expenses.conversionStatus, 'converted'),
+        lte(expenses.usageStart, monthEnd),
+        gte(expenses.usageEnd, monthStart),
+      ),
+    )
 }
 
 /**
