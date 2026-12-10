@@ -130,8 +130,10 @@ export function createHandleMessage({
     })
     if (!classification) return
 
-    if (classification.intent === 'EDIT_EXPENSE' && classification.changes && linked.length > 0) {
-      await editExpense(deps, { message, linked, changes: classification.changes, timezone })
+    const { changes } = classification
+    const changesSomething = changes && Object.values(changes).some((value) => value != null)
+    if (classification.intent === 'EDIT_EXPENSE' && changesSomething && linked.length > 0) {
+      await editExpense(deps, { message, linked, changes, timezone })
       return
     }
 

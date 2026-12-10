@@ -302,4 +302,13 @@ describe('editing an expense by replying to its confirmation', () => {
     expect(classify).not.toHaveBeenCalled()
     expect(inserted[0]).toMatchObject([{ originalAmount: '30.00' }])
   })
+
+  it('changes nothing when the edit names no field', async () => {
+    const { post, sendMessage, updates } = setup({ classification: edit({ amount: null }) })
+
+    await post(reply('na verdade foi'))
+
+    expect(updates).toEqual([])
+    expect(sendMessage).not.toHaveBeenCalled()
+  })
 })
