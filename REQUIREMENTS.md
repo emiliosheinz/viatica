@@ -67,6 +67,7 @@ Each message is classified into a typed action (intent): ADD_EXPENSE, EDIT_EXPEN
 - When there's ambiguity, the bot confirms which record it will change before applying it.
 - Partial refund (e.g., a cancelled flight with part of the amount returned): edit the expense to the net amount. Full refund: delete the expense (FR4).
 - Expenses from closed months can't be edited or deleted. Advance purchases for future months remain editable.
+- A new expense whose usage starts in a closed month is refused: nothing from that message is saved and the bot says the month is closed.
  
 ### FR4 — Delete expense
  

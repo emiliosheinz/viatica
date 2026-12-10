@@ -9,6 +9,7 @@ import {
   confirmExpenses,
   type ExpenseItem,
   hasUnclearPeriod,
+  statedUsage,
 } from '../expenses/add-expenses.ts'
 import {
   applyExpenseEdit,
@@ -36,6 +37,7 @@ import {
   EXPENSE_MONTH_CLOSED,
   EXPENSE_NOT_FOUND,
   HELP,
+  NEW_EXPENSE_MONTH_CLOSED,
   TIMEZONE_NOT_RECOGNIZED,
   timezoneSetReply,
 } from '../expenses/replies.ts'
@@ -134,7 +136,7 @@ export function createHandleMessage({
       const simple = parseSimple(message.text)
       if (simple) {
         const item: ExpenseItem = { ...simple, date: null }
-        await addExpenses(deps, { userId: user.id, message, items: [item], timezone })
+        await addNewExpenses(deps, { userId: user.id, message, items: [item], timezone })
         return
       }
     }
@@ -215,13 +217,29 @@ export function createHandleMessage({
       await ask(deps, { userId: user.id, message, type: 'dates', text: DATES_QUESTION })
       return
     }
-    await addExpenses(deps, {
+    await addNewExpenses(deps, {
       userId: user.id,
       message,
       items: classification.items,
       timezone,
     })
   }
+}
+
+/** Saves new expenses unless one falls in a closed month; then nothing is saved and the user is told. */
+async function addNewExpenses(deps: Deps, input: Parameters<typeof addExpenses>[1]) {
+  const { message, items, timezone } = input
+  const closed = items.some((item) => {
+    const usageStart =
+      statedUsage(item)?.usageStart ?? item.date ?? localDay(message.sentAt, timezone)
+    return isClosedMonth({ usageStart }, message.sentAt, timezone)
+  })
+  if (!closed) return addExpenses(deps, input)
+  await deps.sendMessage({
+    chatId: message.chatId,
+    text: NEW_EXPENSE_MONTH_CLOSED,
+    replyToMessageId: message.messageId,
+  })
 }
 
 /** Changes the group's timezone when the name is a known IANA zone; otherwise asks for a city. */
@@ -756,7 +774,7 @@ async function completeQuestion(
         original: { message: `${request.originalMessage} (${followUp})`, sentAt: originalSentAt },
       })
     } else {
-      await addExpenses(deps, {
+      await addNewExpenses(deps, {
         userId,
         message: { ...message, sentAt: originalSentAt },
         items,
