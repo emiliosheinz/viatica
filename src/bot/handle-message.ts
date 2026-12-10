@@ -31,8 +31,10 @@ import {
   parseYesNo,
 } from '../expenses/parse-simple.ts'
 import {
+  AMOUNT_MISSING,
   CURRENCY_QUESTION,
   chooseExpenseQuestion,
+  DATES_NOT_UNDERSTOOD,
   DATES_QUESTION,
   DELETE_ANSWER_UNCLEAR,
   deleteQuestion,
@@ -73,6 +75,10 @@ type Deps = AddExpensesDeps & {
   createPendingRequest: (row: NewPendingRequest) => Promise<void>
   findPendingRequest: (
     query: Pick<PendingRequest, 'telegramBotMessageId' | 'userId' | 'type'> & { at: Date },
+  ) => Promise<PendingRequest | undefined>
+  /** Unwired, a plain 'sim' or 'não' does not answer a delete question; only a reply to it does. */
+  findLatestPendingRequest?: (
+    query: Pick<PendingRequest, 'userId' | 'type'> & { at: Date },
   ) => Promise<PendingRequest | undefined>
   deletePendingRequest: (
     query: Pick<PendingRequest, 'telegramBotMessageId' | 'userId'>,
@@ -220,21 +226,28 @@ export function createHandleMessage({
       await setBudget(deps, { userId: user.id, message, timezone, budget: classification.budget })
       return
     }
-    if (classification.intent !== 'ADD_EXPENSE' || classification.items.length === 0) return
-    if (classification.items.some((item) => item.currency === null)) {
+    if (classification.intent !== 'ADD_EXPENSE' || classification.items.length === 0) {
+      await rejectDatesAnswer(deps, { userId: user.id, message })
+      return
+    }
+    const items = withAmounts(classification.items)
+    if (!items) {
+      await deps.sendMessage({
+        chatId: message.chatId,
+        text: AMOUNT_MISSING,
+        replyToMessageId: message.messageId,
+      })
+      return
+    }
+    if (items.some((item) => item.currency === null)) {
       await ask(deps, { userId: user.id, message, type: 'currency', text: CURRENCY_QUESTION })
       return
     }
-    if (classification.items.some(hasUnclearPeriod)) {
+    if (items.some(hasUnclearPeriod)) {
       await ask(deps, { userId: user.id, message, type: 'dates', text: DATES_QUESTION })
       return
     }
-    await addExpenses(deps, {
-      userId: user.id,
-      message,
-      items: classification.items,
-      timezone,
-    })
+    await addExpenses(deps, { userId: user.id, message, items, timezone })
   }
 }
 
@@ -309,6 +322,11 @@ async function balanceAnswer(
     notes.push(OTHER_MONTH_UNAVAILABLE)
   }
   return [...notes, balanceReply(await getBalance())].join('\n')
+}
+
+/** The items when every one states an amount; undefined when any lacks one, so nothing is saved. */
+function withAmounts(items: Classification['items']): ExpenseItem[] | undefined {
+  return items.every((item): item is ExpenseItem => item.amount !== null) ? items : undefined
 }
 
 async function classifyOrLog(
@@ -522,24 +540,35 @@ async function askDelete(
 
 /**
  * Answers the author's in-time reply to a delete question: 'sim' soft-deletes the expenses and replies
- * with the balance, 'não' keeps them, anything else asks again. Returns false when the message is
- * not such a reply, so it is handled as a new message.
+ * with the balance, 'não' keeps them, anything else asks again. A plain message that reads as 'sim' or
+ * 'não' answers the author's latest open delete question the same way. Returns false when the message
+ * is not such an answer, so it is handled as a new message.
  */
 async function answerDeleteQuestion(
   deps: ClockedDeps,
   input: { userId: number; message: TelegramMessage },
 ) {
   const { userId, message } = input
-  if (message.replyToMessageId === undefined || !deps.softDeleteExpenses) return false
-  const question = { telegramBotMessageId: message.replyToMessageId, userId }
-  const request = await deps.findPendingRequest({
-    ...question,
-    type: 'confirm_delete',
-    at: message.sentAt,
-  })
-  if (!request) return false
-
+  if (!deps.softDeleteExpenses) return false
   const answer = parseYesNo(message.text)
+  const request =
+    message.replyToMessageId !== undefined
+      ? await deps.findPendingRequest({
+          telegramBotMessageId: message.replyToMessageId,
+          userId,
+          type: 'confirm_delete',
+          at: message.sentAt,
+        })
+      : answer !== undefined
+        ? await deps.findLatestPendingRequest?.({
+            userId,
+            type: 'confirm_delete',
+            at: message.sentAt,
+          })
+        : undefined
+  if (!request) return false
+  const question = { telegramBotMessageId: request.telegramBotMessageId, userId }
+
   if (answer === undefined) {
     await ask(deps, {
       userId,
@@ -643,7 +672,9 @@ async function extractItems(
     now: message.sentAt,
   })
   if (!classification) return undefined
-  const items = classification.intent === 'ADD_EXPENSE' ? classification.items : []
+  // An item without an amount cannot be applied, so it reads as a different set of expenses.
+  const items =
+    classification.intent === 'ADD_EXPENSE' ? (withAmounts(classification.items) ?? []) : []
   return { items, byClassifier: true }
 }
 
@@ -737,6 +768,24 @@ async function answerDatesQuestion(
   })
 }
 
+/** Tells the author of an open dates question that their reply was not read as dates; the question stays open for another reply. */
+async function rejectDatesAnswer(deps: Deps, input: { userId: number; message: TelegramMessage }) {
+  const { userId, message } = input
+  if (message.replyToMessageId === undefined) return
+  const request = await deps.findPendingRequest({
+    telegramBotMessageId: message.replyToMessageId,
+    userId,
+    type: 'dates',
+    at: message.sentAt,
+  })
+  if (!request) return
+  await deps.sendMessage({
+    chatId: message.chatId,
+    text: DATES_NOT_UNDERSTOOD,
+    replyToMessageId: message.messageId,
+  })
+}
+
 /**
  * Finishes an open question for a reply: re-classifies the original message, fills what it lacked
  * with `fill`'s answer, saves it and closes the question. The expense is keyed by the reply, so a
@@ -777,8 +826,15 @@ async function completeQuestion(
   })
   if (!classification) return true
   if (classification.intent === 'ADD_EXPENSE') {
-    const items = complete(classification.items)
-    if (items.some((item) => item.currency === null)) {
+    const stated = withAmounts(classification.items)
+    const items = stated && complete(stated)
+    if (!items) {
+      await deps.sendMessage({
+        chatId: message.chatId,
+        text: AMOUNT_MISSING,
+        replyToMessageId: message.messageId,
+      })
+    } else if (items.some((item) => item.currency === null)) {
       // The re-classified text lost the currency; ask again rather than drop the expense.
       await ask(deps, {
         userId,
