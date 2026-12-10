@@ -26,6 +26,7 @@ import {
   parseYesNo,
 } from '../expenses/parse-simple.ts'
 import {
+  AMOUNT_MISSING,
   CURRENCY_QUESTION,
   chooseExpenseQuestion,
   DATES_QUESTION,
@@ -209,20 +210,24 @@ export function createHandleMessage({
       return
     }
     if (classification.intent !== 'ADD_EXPENSE' || classification.items.length === 0) return
-    if (classification.items.some((item) => item.currency === null)) {
+    const items = withAmounts(classification.items)
+    if (!items) {
+      await deps.sendMessage({
+        chatId: message.chatId,
+        text: AMOUNT_MISSING,
+        replyToMessageId: message.messageId,
+      })
+      return
+    }
+    if (items.some((item) => item.currency === null)) {
       await ask(deps, { userId: user.id, message, type: 'currency', text: CURRENCY_QUESTION })
       return
     }
-    if (classification.items.some(hasUnclearPeriod)) {
+    if (items.some(hasUnclearPeriod)) {
       await ask(deps, { userId: user.id, message, type: 'dates', text: DATES_QUESTION })
       return
     }
-    await addNewExpenses(deps, {
-      userId: user.id,
-      message,
-      items: classification.items,
-      timezone,
-    })
+    await addNewExpenses(deps, { userId: user.id, message, items, timezone })
   }
 }
 
@@ -287,6 +292,11 @@ async function setBudget(
   })
   // A redelivery confirms what the first delivery stored, even if the model now reads it differently.
   await reply(budgetSetReply(stored.monthlyAmount, stored.effectiveFrom))
+}
+
+/** The items when every one states an amount; undefined when any lacks one, so nothing is saved. */
+function withAmounts(items: Classification['items']): ExpenseItem[] | undefined {
+  return items.every((item): item is ExpenseItem => item.amount !== null) ? items : undefined
 }
 
 async function classifyOrLog(
@@ -621,7 +631,9 @@ async function extractItems(
     now: message.sentAt,
   })
   if (!classification) return undefined
-  const items = classification.intent === 'ADD_EXPENSE' ? classification.items : []
+  // An item without an amount cannot be applied, so it reads as a different set of expenses.
+  const items =
+    classification.intent === 'ADD_EXPENSE' ? (withAmounts(classification.items) ?? []) : []
   return { items, byClassifier: true }
 }
 
@@ -755,8 +767,15 @@ async function completeQuestion(
   })
   if (!classification) return true
   if (classification.intent === 'ADD_EXPENSE') {
-    const items = complete(classification.items)
-    if (items.some((item) => item.currency === null)) {
+    const stated = withAmounts(classification.items)
+    const items = stated && complete(stated)
+    if (!items) {
+      await deps.sendMessage({
+        chatId: message.chatId,
+        text: AMOUNT_MISSING,
+        replyToMessageId: message.messageId,
+      })
+    } else if (items.some((item) => item.currency === null)) {
       // The re-classified text lost the currency; ask again rather than drop the expense.
       await ask(deps, {
         userId,
