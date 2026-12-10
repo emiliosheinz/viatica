@@ -10,11 +10,13 @@ import { getBudgetForMonth, setBudget } from './db/budgets.ts'
 import { createDb } from './db/client.ts'
 import { findRate, saveRates } from './db/exchange-rates.ts'
 import {
+  findExpensesByBotMessage,
   findExpensesByMessage,
   findMonthExpenses,
   findMonthExpensesWithAuthor,
   insertExpenses,
   setBotMessageId,
+  updateExpense,
 } from './db/expenses.ts'
 import {
   createPendingRequest,
@@ -79,6 +81,8 @@ const handleMessage = createHandleMessage({
   insertExpenses: (rows) => insertExpenses(db, rows),
   findExpensesByMessage: (messageId) => findExpensesByMessage(db, messageId),
   setBotMessageId: (ids, botMessageId) => setBotMessageId(db, ids, botMessageId),
+  findExpensesByBotMessage: (botMessageId) => findExpensesByBotMessage(db, botMessageId),
+  updateExpense: (id, changes) => updateExpense(db, id, changes),
   getDailyBalance: () => getDailyBalance(balanceDeps, new Date()),
   getBalance: () => getBalance(balanceDeps, new Date()),
   budgetNotes: (rows) =>

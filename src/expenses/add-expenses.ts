@@ -42,7 +42,7 @@ const MAX_YEAR_CROSSING_DAYS = 92
  * before the start); the caller then uses the purchase day. An end that only lands before the start
  * because a yearless date was put in the wrong year ('28/12 to 05/01') moves to the next year.
  */
-export function statedUsage(item: ExpenseItem) {
+export function statedUsage(item: Pick<ExpenseItem, 'usageStart' | 'usageEnd' | 'periodVague'>) {
   // The bot asks for the dates of a vague or invalid period before saving, so one reaching here is a fallback to the purchase day.
   if (item.periodVague || !item.usageStart) return null
   const usageStart = item.usageStart
@@ -83,6 +83,18 @@ type Deps = ConfirmDeps & {
   findExpensesByMessage: (telegramUserMessageId: number) => Promise<StoredExpense[]>
 }
 
+/** The confirmation of the rows, then the balance line and budget notes when their deps are wired. */
+export async function confirmationText(
+  deps: Pick<ConfirmDeps, 'getDailyBalance' | 'budgetNotes'>,
+  rows: StoredExpense[],
+  verb?: string,
+) {
+  const lines = [buildConfirmation(rows, verb)]
+  if (deps.getDailyBalance) lines.push(balanceLine(await deps.getDailyBalance()))
+  if (deps.budgetNotes) lines.push(...(await deps.budgetNotes(rows)))
+  return lines.join('\n')
+}
+
 /**
  * Replies once to the user's message with the stored rows that have no bot message yet, then marks
  * those rows with the reply's id, followed by the balance line when the balance dep is wired. Does
@@ -98,10 +110,7 @@ export async function confirmExpenses(
     .sort((a, b) => a.itemIndex - b.itemIndex)
   if (unreplied.length === 0) return
 
-  const lines = [buildConfirmation(unreplied)]
-  if (deps.getDailyBalance) lines.push(balanceLine(await deps.getDailyBalance()))
-  if (deps.budgetNotes) lines.push(...(await deps.budgetNotes(unreplied)))
-  const text = lines.join('\n')
+  const text = await confirmationText(deps, unreplied)
   const { messageId } = await deps.sendMessage({
     chatId: message.chatId,
     text,
