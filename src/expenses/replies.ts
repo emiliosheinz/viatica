@@ -10,6 +10,8 @@ export type ReplyRow = {
   description: string
   /** The name the expense was recorded under, shown only when it is not the sender. */
   paidBy?: string
+  /** The amount label before an edit that changed the amount or currency, shown as '(antes: ...)'. */
+  before?: string
 }
 
 export const HELP = [
@@ -53,15 +55,16 @@ export const formatAmount = (amount: string) => money.format(Number(amount))
 
 function confirmationLine(row: ReplyRow, verb: string): string {
   const label = CATEGORY_LABELS_PT[row.category]
-  const payer = row.paidBy ? ` · pago por ${row.paidBy}` : ''
+  const suffix =
+    (row.paidBy ? ` · pago por ${row.paidBy}` : '') + (row.before ? ` (antes: ${row.before})` : '')
   if (row.originalCurrency === 'BRL') {
-    return `${verb}: R$ ${formatAmount(row.originalAmount)} · ${label} · ${row.description}${payer}`
+    return `${verb}: R$ ${formatAmount(row.originalAmount)} · ${label} · ${row.description}${suffix}`
   }
   const brl =
     row.conversionStatus === 'converted' && row.baseAmount !== null
       ? `R$ ${formatAmount(row.baseAmount)}`
       : 'conversão pendente'
-  return `${verb}: ${formatAmount(row.originalAmount)} ${row.originalCurrency} · ${label} · ${row.description} · ${brl}${payer}`
+  return `${verb}: ${formatAmount(row.originalAmount)} ${row.originalCurrency} · ${label} · ${row.description} · ${brl}${suffix}`
 }
 
 /** One `Registrado:` line (or `verb`) per stored row, in the order given. */
@@ -101,7 +104,8 @@ export function latestExpensesReply(
 /** 'YYYY-MM-DD' as 'DD/MM'. */
 const dayLabel = (day: string) => `${day.slice(8, 10)}/${day.slice(5, 7)}`
 
-function amountLabel(row: Pick<ReplyRow, 'originalAmount' | 'originalCurrency'>) {
+/** 'R$ 15,00' for BRL, '12,00 EUR' for other currencies. */
+export function amountLabel(row: Pick<ReplyRow, 'originalAmount' | 'originalCurrency'>) {
   return row.originalCurrency === 'BRL'
     ? `R$ ${formatAmount(row.originalAmount)}`
     : `${formatAmount(row.originalAmount)} ${row.originalCurrency}`

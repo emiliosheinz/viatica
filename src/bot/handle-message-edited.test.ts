@@ -138,7 +138,7 @@ describe('editing the original message', () => {
     ])
     expect(sendMessage).toHaveBeenCalledWith({
       chatId: -100123,
-      text: 'Atualizado: R$ 25,00 · alimentação · almoço\nRestam hoje: R$ 312,50\nRestam no mês: R$ 9.000,00',
+      text: 'Atualizado: R$ 25,00 · alimentação · almoço (antes: R$ 15,00)\nRestam hoje: R$ 312,50\nRestam no mês: R$ 9.000,00',
       replyToMessageId: 41,
     })
     expect(relinked).toEqual([{ ids: [7], botMessageId: 777 }])

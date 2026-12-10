@@ -208,7 +208,9 @@ describe('picking the expense an edit or delete targets', () => {
     expect(updates).toEqual([
       { id: 11, changes: expect.objectContaining({ originalAmount: '40.00' }) },
     ])
-    expect(sendMessage.mock.calls[0]?.[0].text).toMatch(/^Atualizado: R\$ 40,00/)
+    expect(sendMessage.mock.calls[0]?.[0].text).toMatch(
+      /^Atualizado: R\$ 40,00 · alimentação · almoço \(antes: R\$ 15,00\)/,
+    )
   })
 
   it('lists the candidates when several fit, and applies the edit to the numbered one', async () => {

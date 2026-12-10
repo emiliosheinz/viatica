@@ -144,10 +144,22 @@ describe('editing an expense by replying to its confirmation', () => {
     ])
     expect(sendMessage).toHaveBeenCalledWith({
       chatId: -100123,
-      text: 'Atualizado: R$ 20,00 · alimentação · almoço\nRestam hoje: R$ 312,50\nRestam no mês: R$ 9.000,00',
+      text: 'Atualizado: R$ 20,00 · alimentação · almoço (antes: R$ 15,00)\nRestam hoje: R$ 312,50\nRestam no mês: R$ 9.000,00',
       replyToMessageId: 42,
     })
     expect(relinked).toEqual([{ ids: [7], botMessageId: 777 }])
+  })
+
+  it('shows the previous amount when the currency changes, and none when only the text does', async () => {
+    const currency = setup({ classification: edit({ currency: 'EUR' }) })
+    await currency.post(reply('era em euros'))
+    expect(currency.sendMessage.mock.calls[0]?.[0].text).toMatch(
+      /^Atualizado: 15,00 EUR · alimentação · almoço · R\$ 90,00 \(antes: R\$ 15,00\)\n/,
+    )
+
+    const text = setup({ classification: edit({ description: 'jantar' }) })
+    await text.post(reply('era jantar'))
+    expect(text.sendMessage.mock.calls[0]?.[0].text).not.toContain('antes')
   })
 
   it('gives the classifier the replied expense so a refund becomes the net amount', async () => {

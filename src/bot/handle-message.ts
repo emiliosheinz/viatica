@@ -562,7 +562,9 @@ async function editExpense(
     // Deleted between the lookup and the update.
     if (!edited) return
   }
-  const { messageId } = await reply(await confirmationText(deps, [edited], 'Atualizado', userId))
+  const { messageId } = await reply(
+    await confirmationText(deps, [edited], 'Atualizado', userId, [expense]),
+  )
   await deps.setBotMessageId([edited.id], messageId)
 }
 
@@ -708,7 +710,15 @@ async function applyEditedMessage(deps: ClockedDeps, message: TelegramMessage, u
     if (row) edited.push(row)
   }
   if (edited.length === 0) return
-  const { messageId } = await reply(await confirmationText(deps, edited, 'Atualizado', userId))
+  const { messageId } = await reply(
+    await confirmationText(
+      deps,
+      edited,
+      'Atualizado',
+      userId,
+      edits.map((e) => e.expense),
+    ),
+  )
   await deps.setBotMessageId(
     edited.map((row) => row.id),
     messageId,

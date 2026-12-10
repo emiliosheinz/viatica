@@ -178,7 +178,7 @@ describe('editing an expense paid by the other user', () => {
     await s.handle({ user: emilio, message: message('foi 70', 43, 500) })
 
     expect(s.sendMessage.mock.calls[0]?.[0].text).toBe(
-      'Atualizado: R$ 70,00 · alimentação · jantar · pago por Eduarda Souza',
+      'Atualizado: R$ 70,00 · alimentação · jantar · pago por Eduarda Souza (antes: R$ 60,00)',
     )
   })
 
@@ -194,7 +194,7 @@ describe('editing an expense paid by the other user', () => {
     })
 
     expect(s.sendMessage.mock.calls[0]?.[0].text).toBe(
-      'Atualizado: R$ 70,00 · alimentação · jantar · pago por Eduarda Souza',
+      'Atualizado: R$ 70,00 · alimentação · jantar · pago por Eduarda Souza (antes: R$ 60,00)',
     )
   })
 })

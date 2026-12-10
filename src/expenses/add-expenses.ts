@@ -5,7 +5,7 @@ import { rateDay } from '../fx/convert.ts'
 import type { TelegramMessage } from '../telegram/update.ts'
 import { localDay } from '../time/timezone.ts'
 import type { Category } from './categories.ts'
-import { buildConfirmation } from './replies.ts'
+import { amountLabel, buildConfirmation } from './replies.ts'
 
 export type ExpenseItem = {
   amount: number
@@ -108,6 +108,15 @@ type Deps = ConfirmDeps & {
   findExpensesByMessage: (telegramUserMessageId: number) => Promise<StoredExpense[]>
 }
 
+function previousAmount(row: StoredExpense, previous: StoredExpense[]) {
+  const old = previous.find((p) => p.id === row.id)
+  if (!old) return undefined
+  const same =
+    old.originalCurrency === row.originalCurrency &&
+    Number(old.originalAmount) === Number(row.originalAmount)
+  return same ? undefined : amountLabel(old)
+}
+
 /**
  * The confirmation of the rows, naming the payer of rows not recorded under `senderId`, then the
  * balance lines and budget notes when their deps are wired.
@@ -117,6 +126,8 @@ export async function confirmationText(
   rows: StoredExpense[],
   verb?: string,
   senderId?: number,
+  /** The rows as they were before an edit; one whose amount or currency changed shows the old amount. */
+  previous: StoredExpense[] = [],
 ) {
   const others = rows.some((row) => senderId !== undefined && row.userId !== senderId)
   const users = others && deps.listUsers ? await deps.listUsers() : []
@@ -124,6 +135,7 @@ export async function confirmationText(
     ...row,
     paidBy:
       row.userId === senderId ? undefined : users.find((user) => user.id === row.userId)?.name,
+    before: previousAmount(row, previous),
   }))
   const lines = [buildConfirmation(named, verb)]
   if (deps.balanceLines) lines.push(...(await deps.balanceLines(rows)))
