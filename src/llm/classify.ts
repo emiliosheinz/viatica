@@ -38,7 +38,8 @@ const classificationSchema = z
     items: z.array(
       z.object({
         // Whole cents up to the simple parser's cap, so the amount stores exactly as numeric(14, 2).
-        amount: z.number().positive().max(999_999_999.99).multipleOf(0.01),
+        // Null when the message states none, so the model never has to invent one.
+        amount: z.number().positive().max(999_999_999.99).multipleOf(0.01).nullable(),
         currency: z
           .string()
           .regex(/^[A-Z]{3}$/)
@@ -69,6 +70,16 @@ const classificationSchema = z
       .nullish(),
     // Optional so replies for other intents may leave it out. Only the fields the message changes.
     changes: editChangesSchema.nullish(),
+    // Optional: only balance and summary questions about a named month or day fill it.
+    period: z
+      .object({
+        month: z
+          .string()
+          .regex(/^\d{4}-(0[1-9]|1[0-2])$/)
+          .nullish(),
+        day: z.iso.date().nullish(),
+      })
+      .nullish(),
     // Optional: only edits and deletes that do not reply to a confirmation pick their expense here.
     target: z
       .object({ expenseId: z.number().int().nullable(), candidateIds: z.array(z.number().int()) })
@@ -123,8 +134,8 @@ Intents:
 - NONE: anything else.
 
 items is empty unless the intent is ADD_EXPENSE. For each item:
-- amount: the number spent, greater than zero, with at most two decimals.
-- currency: the ISO 4217 code only when the message states it ('reais' is BRL, '€' is EUR). When no currency is stated, or only '$' which many currencies use, use null. Never guess it.
+- amount: the number spent, greater than zero, with at most two decimals. null when the message states no amount ('took an uber'). Never guess it.
+- currency: the ISO 4217 code only when the message states it ('reais' is BRL, '€' is EUR, 'US$', 'U$' or 'dólares' is USD, '£' or 'libras' is GBP). A currency symbol or name counts wherever it sits in the message ('US$ 12', '12 US$', '6 libras'). When no currency is stated, or only a bare '$' which many currencies use (ARS, CLP, COP, MXN, UYU, USD), use null. Never guess it.
 - category: one of ${CATEGORIES.join(', ')}. Use other when in doubt.
 - description: a few words from the message describing the item, in the message's language.
 - date: YYYY-MM-DD when the message names the day the money was spent ('yesterday', 'on friday', 'March 3'), counted from Today. A bare weekday means its most recent occurrence, today included. null when the message names no such day, which means now. Days of a stay or a flight are not this date.
@@ -144,6 +155,10 @@ changes is null unless the intent is EDIT_EXPENSE. Then it holds only the fields
 - refundAmount: the amount given back in a partial refund ('got 10 back'), in the expense's currency.
 - currency, category, description, date, usageStart, usageEnd: as for items.
 - correctedBrlAmount: the amount in reais actually charged, when the message gives it for an expense in another currency ('actually it was 132 reais' replying to a EUR expense). Then leave currency out, and leave amount out unless the message also gives a new amount in the expense's own currency ('it was 20 euros, 110 reais on the card').
+
+period is null unless the intent is GET_BALANCE or GET_SUMMARY and the message names a month or a day other than 'today' or 'this month'. Then:
+- month: YYYY-MM of the month the message names ('janeiro', 'next month'). Without a year, the occurrence closest to Today. null when it names only a day.
+- day: YYYY-MM-DD of the specific day the message names ('no dia 24', 'tomorrow'); without a month or year, the occurrence closest to Today. Only for GET_BALANCE; else null.
 
 target is null unless the intent is EDIT_EXPENSE or DELETE_EXPENSE and Recent expenses are listed. Then:
 - expenseId: the id of the one listed expense the message refers to, or null when none or several could fit.

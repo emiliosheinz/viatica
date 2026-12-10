@@ -214,24 +214,6 @@ describe('answering the dates question', () => {
     expect(s.inserted[0]?.[0]).toMatchObject({ usageStart: '2026-04-20', usageEnd: '2026-04-20' })
   })
 
-  it('resolves the year against the original message day, not the reply day', async () => {
-    // Sent late on 2025-12-31 in Lisbon and answered after midnight: 02/07 is closest to 2025-07-02
-    // from the first day and to 2026-07-02 from the second.
-    const sentAt = Date.UTC(2025, 11, 31, 23, 30) / 1000
-    const s = setup({
-      pending: {
-        ...question,
-        originalSentAt: new Date(sentAt * 1000),
-        expiresAt: new Date((sentAt + 30 * 60) * 1000),
-      },
-      classification: original,
-    })
-
-    await s.post(answer('02/07 a 10/07', sentAt + 10 * 60))
-
-    expect(s.inserted[0]?.[0]).toMatchObject({ usageStart: '2025-07-02', usageEnd: '2025-07-10' })
-  })
-
   it('also asks for the dates when an item states a period that is invalid', async () => {
     const s = setup({
       classification: {

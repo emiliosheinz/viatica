@@ -11,9 +11,17 @@ export type ReplyRow = {
 }
 
 export const HELP = [
-  'Envie o gasto em linguagem natural, com valor e moeda.',
+  'Gastos: escreva do seu jeito, ex.: 25 eur almoço (sem moeda eu pergunto)',
   `Categorias: ${Object.values(CATEGORY_LABELS_PT).join(', ')}`,
-  'Exemplo: 25 eur almoço',
+  'Vários gastos: almoço 50 reais e uber 20 reais',
+  'Hospedagem e voos: Airbnb 800 eur de 20/04 a 25/04',
+  'Orçamento: nosso orçamento é 15 mil a partir de janeiro',
+  'Saldo: quanto sobra hoje?',
+  'Resumo: resumo do mês',
+  'Corrigir: responda à confirmação, ex.: na verdade foi 20',
+  'Corrigir: ou edite a mensagem original no Telegram',
+  'Apagar: apaga o almoço (eu peço confirmação: sim ou não)',
+  'Fuso: estou em Lisboa',
 ].join('\n')
 
 export const TIMEZONE_NOT_RECOGNIZED =
@@ -30,6 +38,11 @@ export function timezoneSetReply(timezone: string, now: Date) {
 export const CURRENCY_QUESTION = 'Qual moeda? Reais, euros, dólares…'
 
 export const DATES_QUESTION = 'Quais datas? Ex.: 20/04 a 20/05'
+
+export const DATES_NOT_UNDERSTOOD = 'Não entendi as datas. Ex.: 20/04 a 20/05'
+
+export const AMOUNT_MISSING =
+  'Faltou o valor. Envie o gasto de novo com o valor, ex.: uber 25 reais.'
 
 const money = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
@@ -54,6 +67,8 @@ export function buildConfirmation(rows: ReplyRow[], verb = 'Registrado'): string
 }
 
 export const EXPENSE_MONTH_CLOSED = 'Esse gasto é de um mês já fechado e não pode ser alterado.'
+export const NEW_EXPENSE_MONTH_CLOSED =
+  'Esse gasto é de um mês já fechado, então não registrei nada.'
 
 /** A numbered list of the expenses to pick from, each with its amount and first usage day. */
 export function chooseExpenseQuestion(
