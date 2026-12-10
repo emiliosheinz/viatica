@@ -12,9 +12,11 @@ import {
 } from '../expenses/add-expenses.ts'
 import {
   applyExpenseEdit,
+  changesFromItem,
   type EditChanges,
   editedFields,
   isClosedMonth,
+  isUnchanged,
 } from '../expenses/edit.ts'
 import {
   parseCurrencyReply,
@@ -28,6 +30,7 @@ import {
   DATES_QUESTION,
   DELETE_ANSWER_UNCLEAR,
   deleteQuestion,
+  EDIT_NOT_APPLIED,
   EXPENSE_DELETED,
   EXPENSE_KEPT,
   EXPENSE_MONTH_CLOSED,
@@ -99,7 +102,10 @@ export function createHandleMessage({
 }) {
   const deps = { ...rest, now }
   return async ({ user, message }: { user: { id: number }; message: TelegramMessage }) => {
-    if (message.kind === 'edited') return
+    if (message.kind === 'edited') {
+      await applyEditedMessage(deps, message)
+      return
+    }
 
     const stored = await deps.findExpensesByMessage(message.messageId)
     if (stored.length > 0) {
@@ -434,7 +440,12 @@ async function editExpense(
       await reply(EXPENSE_MONTH_CLOSED)
       return
     }
-    edited = await applyExpenseEdit({ convert: deps.convert, updateExpense }, expense, fields)
+    edited = await applyExpenseEdit(
+      { convert: deps.convert, updateExpense },
+      expense,
+      fields,
+      changes.correctedBrlAmount,
+    )
     // Deleted between the lookup and the update.
     if (!edited) return
   }
@@ -515,6 +526,85 @@ async function answerDeleteQuestion(
   }
   await deps.deletePendingRequest(question)
   return true
+}
+
+/**
+ * Re-extracts an edited message and updates the live expenses it created to match, then confirms the
+ * changed ones in a reply to it. Does nothing when it created none or nothing changed. Refuses when a
+ * changed expense is in a closed month, and suggests a reply-edit when the text no longer reads as the
+ * same number of expenses.
+ */
+async function applyEditedMessage(deps: ClockedDeps, message: TelegramMessage) {
+  const { updateExpense } = deps
+  if (!updateExpense) return
+  // Deleted rows still hold their item's position in the message.
+  const rows = await deps.findExpensesByMessage(message.messageId)
+  const live = rows
+    .filter((row) => row.deletedAt === null)
+    .sort((a, b) => a.itemIndex - b.itemIndex)
+  if (live.length === 0) return
+
+  const reply = (text: string) =>
+    deps.sendMessage({ chatId: message.chatId, text, replyToMessageId: message.messageId })
+  const timezone = await deps.getTimezone()
+  const extracted = await extractItems(deps, message, timezone)
+  if (!extracted) return
+  const { items, byClassifier } = extracted
+  if (items.length !== rows.length) {
+    await reply(EDIT_NOT_APPLIED)
+    return
+  }
+
+  const edits = live
+    .map((expense) => {
+      const changes = changesFromItem(expense, items[expense.itemIndex] as ExpenseItem, timezone)
+      // The classifier rewords descriptions and may pick another category on every run, so only
+      // the simple parser's deterministic reading may change them.
+      if (byClassifier) Object.assign(changes, { category: null, description: null })
+      return { expense, fields: editedFields(expense, changes, timezone) }
+    })
+    .filter(({ expense, fields }) => !isUnchanged(expense, fields))
+  if (edits.length === 0) return
+
+  const now = deps.now()
+  const locked = edits.some(
+    ({ expense, fields }) =>
+      isClosedMonth(expense, now, timezone) || isClosedMonth(fields, now, timezone),
+  )
+  if (locked) {
+    await reply(EXPENSE_MONTH_CLOSED)
+    return
+  }
+
+  const edited: StoredExpense[] = []
+  for (const { expense, fields } of edits) {
+    const row = await applyExpenseEdit({ convert: deps.convert, updateExpense }, expense, fields)
+    if (row) edited.push(row)
+  }
+  if (edited.length === 0) return
+  const { messageId } = await reply(await confirmationText(deps, edited, 'Atualizado'))
+  await deps.setBotMessageId(
+    edited.map((row) => row.id),
+    messageId,
+  )
+}
+
+/** The expense items of a message, by the simple parser or else the classifier, dated by its original send time; undefined when the classifier fails. */
+async function extractItems(
+  deps: ClockedDeps,
+  message: TelegramMessage,
+  timezone: string,
+): Promise<{ items: ExpenseItem[]; byClassifier: boolean } | undefined> {
+  const simple = parseSimple(message.text)
+  if (simple) return { items: [{ ...simple, date: null }], byClassifier: false }
+  const classification = await classifyOrLog(deps, {
+    text: message.text,
+    timezone,
+    now: message.sentAt,
+  })
+  if (!classification) return undefined
+  const items = classification.intent === 'ADD_EXPENSE' ? classification.items : []
+  return { items, byClassifier: true }
 }
 
 /** The kind of question a reply answers, judged by its text alone; the day only decides parseability. */

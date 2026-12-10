@@ -88,3 +88,6 @@ export const EXPENSE_DELETED = 'Gasto apagado.'
 export const EXPENSE_KEPT = 'Ok, o gasto foi mantido.'
 
 export const EXPENSE_NOT_FOUND = 'Não encontrei esse gasto entre os seus últimos.'
+
+export const EDIT_NOT_APPLIED =
+  'Não consegui aplicar essa edição. Responda à confirmação do gasto com a correção ou envie uma nova mensagem.'

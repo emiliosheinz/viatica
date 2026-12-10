@@ -1,9 +1,10 @@
 import type { ExpenseChanges, StoredExpense } from '../db/expenses.ts'
 import type { Conversion } from '../fx/convert.ts'
 import { rateDay } from '../fx/convert.ts'
+import { applyBrlCorrection } from '../fx/effective-rate.ts'
 import type { Classification } from '../llm/classify.ts'
 import { localDay, monthOf } from '../time/timezone.ts'
-import { statedUsage } from './add-expenses.ts'
+import { type ExpenseItem, statedUsage } from './add-expenses.ts'
 
 export type EditChanges = NonNullable<Classification['changes']>
 
@@ -54,9 +55,19 @@ export function editedFields(
     const usageEnd = changes.usageEnd ?? (singleDay ? usageStart : usage.usageEnd)
     usage = statedUsage({ usageStart, usageEnd }) ?? usage
   }
+  // Reais charged for a foreign-currency expense correct its rate, never its currency.
+  const correctsRate = changes.correctedBrlAmount != null && expense.originalCurrency !== 'BRL'
+  // An amount in reais (stated as BRL, or the charge itself) is that charge, not a new foreign total.
+  const amountInReais =
+    correctsRate && (changes.currency === 'BRL' || changes.amount === changes.correctedBrlAmount)
+  const currency = (amountInReais ? null : changes.currency) ?? expense.originalCurrency
+  // Reais charged for a BRL expense are simply its new amount.
+  const amount =
+    (amountInReais ? null : changes.amount) ??
+    (currency === 'BRL' ? changes.correctedBrlAmount : null)
   return {
-    originalAmount: newAmount(expense, changes) ?? expense.originalAmount,
-    originalCurrency: changes.currency ?? expense.originalCurrency,
+    originalAmount: newAmount(expense, amount, changes.refundAmount) ?? expense.originalAmount,
+    originalCurrency: currency,
     category: changes.category ?? expense.category,
     description: changes.description ?? expense.description,
     purchasedAt,
@@ -68,17 +79,21 @@ export function editedFields(
  * The stated new total, else the amount left after a partial refund ('YYYY.YY'). A refund that leaves
  * nothing is not a partial one, so it changes no amount.
  */
-function newAmount(expense: StoredExpense, changes: EditChanges) {
-  if (changes.amount != null) return changes.amount.toFixed(2)
-  if (changes.refundAmount == null) return undefined
-  const cents =
-    Math.round(Number(expense.originalAmount) * 100) - Math.round(changes.refundAmount * 100)
+function newAmount(
+  expense: StoredExpense,
+  amount: number | null | undefined,
+  refundAmount: number | null | undefined,
+) {
+  if (amount != null) return amount.toFixed(2)
+  if (refundAmount == null) return undefined
+  const cents = Math.round(Number(expense.originalAmount) * 100) - Math.round(refundAmount * 100)
   return cents > 0 ? (cents / 100).toFixed(2) : undefined
 }
 
 /**
- * Writes the edited fields to the expense, reconverting to BRL with the rate of its purchase day when
- * the amount, currency or date changed. Undefined when the expense is gone or soft-deleted.
+ * Writes the edited fields to the expense. A charge in reais for a foreign-currency expense sets its
+ * effective rate; otherwise it is reconverted with the rate of its purchase day when the amount,
+ * currency or date changed. Undefined when the expense is gone or soft-deleted.
  */
 export async function applyExpenseEdit(
   deps: {
@@ -87,7 +102,14 @@ export async function applyExpenseEdit(
   },
   expense: StoredExpense,
   fields: EditedFields,
+  correctedBrlAmount?: number | null,
 ) {
+  if (correctedBrlAmount != null && fields.originalCurrency !== 'BRL') {
+    return deps.updateExpense(expense.id, {
+      ...fields,
+      ...applyBrlCorrection(fields, correctedBrlAmount),
+    })
+  }
   const reconvert =
     fields.originalAmount !== expense.originalAmount ||
     fields.originalCurrency !== expense.originalCurrency ||
@@ -105,4 +127,34 @@ export async function applyExpenseEdit(
     exchangeRate: conversion.status === 'converted' ? String(conversion.rate) : null,
     conversionStatus: conversion.status,
   })
+}
+
+/** The changes that make the expense match a re-extracted item; a missing currency or period keeps the stored one. */
+export function changesFromItem(
+  expense: StoredExpense,
+  item: ExpenseItem,
+  timezone: string,
+): EditChanges {
+  return {
+    amount: item.amount,
+    currency: item.currency,
+    category: item.category,
+    description: item.description,
+    // The stored purchase moment stays unless the item names another day.
+    date: item.date !== localDay(expense.purchasedAt, timezone) ? item.date : null,
+    ...statedUsage(item),
+  }
+}
+
+/** Whether the edited fields equal what the expense already stores. */
+export function isUnchanged(expense: StoredExpense, fields: EditedFields) {
+  return (
+    fields.originalAmount === expense.originalAmount &&
+    fields.originalCurrency === expense.originalCurrency &&
+    fields.category === expense.category &&
+    fields.description === expense.description &&
+    fields.purchasedAt.getTime() === expense.purchasedAt.getTime() &&
+    fields.usageStart === expense.usageStart &&
+    fields.usageEnd === expense.usageEnd
+  )
 }
