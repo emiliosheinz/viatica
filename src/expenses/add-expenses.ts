@@ -7,6 +7,7 @@ import { localDay, monthOf } from '../time/timezone.ts'
 import { CATEGORY_LABELS_PT, type Category } from './categories.ts'
 import { parseCurrency } from './parse-simple.ts'
 import { amountLabel, buildConfirmation } from './replies.ts'
+import { type Duration, stayEnd } from './stay.ts'
 
 export type ExpenseItem = {
   amount: number
@@ -23,6 +24,10 @@ export type ExpenseItem = {
   periodVague?: boolean | null
   /** `amount` is a price per night ('300 euros por noite'); the stored amount is that price times the nights of the stay. */
   perNight?: boolean | null
+  /** The item is an air ticket; it counts over the stay it starts, from usageStart to the day they leave. */
+  flight?: boolean | null
+  /** How long a flight's stay lasts when the message gives a length instead of an end ('3 meses'). */
+  duration?: Duration | null
   /** The user who paid, by name, when the message says it was not the sender; see `findPayer`. */
   paidBy?: string | null
 }
@@ -85,11 +90,26 @@ const usagePeriodSchema = z
     message: 'usageEnd must not be before usageStart',
   })
 
-/** The item hints at a period it does not state validly: a vague one, or one `statedUsage` rejects. */
+/**
+ * The item hints at a period it does not state validly: a vague one, or one `statedUsage` rejects.
+ * A flight is never unclear here; `flightNeeds` says what it lacks.
+ */
 export function hasUnclearPeriod(item: ExpenseItem) {
+  if (item.flight) return false
   return Boolean(
     item.periodVague || ((item.usageStart || item.perNight) && statedUsage(item) === null),
   )
+}
+
+/**
+ * What a flight must still be told before it is saved: 'flight' when its outbound day is unknown
+ * (the day and the stay are asked together), 'stay' when only a valid stay end is missing.
+ * Undefined for a flight with a valid stay and for any other item.
+ */
+export function flightNeeds(item: ExpenseItem): 'flight' | 'stay' | undefined {
+  if (!item.flight) return undefined
+  if (!item.usageStart) return 'flight'
+  return statedUsage(item) ? undefined : 'stay'
 }
 
 /**
@@ -111,11 +131,16 @@ const MAX_YEAR_CROSSING_DAYS = 92
  * before the start); the caller then uses the purchase day. An end that only lands before the start
  * because a yearless date was put in the wrong year ('28/12 to 05/01') moves to the next year.
  */
-export function statedUsage(item: Pick<ExpenseItem, 'usageStart' | 'usageEnd' | 'periodVague'>) {
+export function statedUsage(
+  item: Pick<ExpenseItem, 'usageStart' | 'usageEnd' | 'periodVague' | 'flight' | 'duration'>,
+) {
   // The bot asks for the dates of a vague or invalid period before saving, so one reaching here is a fallback to the purchase day.
   if (item.periodVague || !item.usageStart) return null
   const usageStart = item.usageStart
-  let usageEnd = item.usageEnd ?? usageStart
+  // A flight's stay ends on the stated day they leave, else after its stated length; an end date wins.
+  const flightEnd = item.duration ? stayEnd(usageStart, item.duration) : null
+  if (item.flight && !item.usageEnd && !flightEnd) return null
+  let usageEnd = item.usageEnd ?? flightEnd ?? usageStart
   if (usageEnd < usageStart) {
     const nextYearEnd = `${Number(usageEnd.slice(0, 4)) + 1}${usageEnd.slice(4)}`
     if (
@@ -125,6 +150,8 @@ export function statedUsage(item: Pick<ExpenseItem, 'usageStart' | 'usageEnd' | 
       usageEnd = nextYearEnd
     }
   }
+  // A flight's stay lasts at least one night, as its last day is the one they fly away.
+  if (item.flight && usageEnd <= usageStart) return null
   const parsed = usagePeriodSchema.safeParse({ usageStart, usageEnd })
   return parsed.success ? parsed.data : null
 }

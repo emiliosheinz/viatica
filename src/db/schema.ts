@@ -135,6 +135,7 @@ export const pendingRequestType = pgEnum('pending_request_type', [
   'dates',
   'confirm_delete',
   'choose_expense',
+  'stay',
 ])
 
 /** A question the bot asked and is waiting on; a reply to it after expires_at is a new message. */
