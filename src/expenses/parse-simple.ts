@@ -153,9 +153,13 @@ function periodInEndYear(first: RegExpMatchArray, second: RegExpMatchArray) {
   const [, endDay, endMonth, endYear] = second
   const end = isoDay(Number(endYear), Number(endMonth), Number(endDay))
   if (!end) return undefined
-  const start = [Number(endYear), Number(endYear) - 1]
-    .map((year) => isoDay(year, Number(startMonth), Number(startDay)))
-    .find((day) => day !== undefined && day <= end)
+  const crossesNewYear =
+    Number(startMonth) * 100 + Number(startDay) > Number(endMonth) * 100 + Number(endDay)
+  const start = isoDay(
+    Number(endYear) - (crossesNewYear ? 1 : 0),
+    Number(startMonth),
+    Number(startDay),
+  )
   return start ? { usageStart: start, usageEnd: end } : undefined
 }
 

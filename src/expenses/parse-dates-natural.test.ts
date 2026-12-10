@@ -55,4 +55,8 @@ describe('parseDatesReply with a partial reply', () => {
     )
     expect(parseDatesReply('28/12 a 03/01/2028', today)).toEqual(period('2027-12-28', '2028-01-03'))
   })
+
+  it('reads no period for a leap day missing from the end year', () => {
+    expect(parseDatesReply('29/02 a 10/03/2029', today)).toBeUndefined()
+  })
 })
