@@ -1,0 +1,108 @@
+import { allocate } from '../budget/allocation.ts'
+import { daysInMonth, localDay, monthOf } from '../time/timezone.ts'
+import { CATEGORIES, CATEGORY_LABELS_PT, type Category } from './categories.ts'
+import { formatAmount } from './replies.ts'
+
+/** One stored expense with its author's name, as the summary reads it. */
+export type SummaryRow = {
+  userName: string
+  category: Category
+  baseAmount: string | null
+  usageStart: string
+  usageEnd: string
+  conversionStatus: 'converted' | 'pending'
+}
+
+/** Cents spent in one month, per person and per category; both lists omit zeros and add up to total. */
+export type MonthSummary = {
+  /** 'YYYY-MM'. */
+  month: string
+  total: number
+  byUser: { name: string; cents: number }[]
+  byCategory: { category: Category; cents: number }[]
+  /** Expenses awaiting conversion; they add nothing to the totals. */
+  pendingCount: number
+}
+
+const monthName = new Intl.DateTimeFormat('pt-BR', {
+  month: 'long',
+  year: 'numeric',
+  timeZone: 'UTC',
+})
+
+const monthBounds = (month: string) => ({
+  monthStart: `${month}-01`,
+  monthEnd: `${month}-${String(daysInMonth(`${month}-01`)).padStart(2, '0')}`,
+})
+
+const reais = (cents: number) => `R$ ${formatAmount((cents / 100).toFixed(2))}`
+
+/** Totals of `month` ('YYYY-MM'): each expense counts the share of its usage that falls in it. */
+export function summarize(rows: SummaryRow[], month: string): MonthSummary {
+  const { monthStart, monthEnd } = monthBounds(month)
+  const users = new Map<string, number>()
+  const categories = new Map<Category, number>()
+  let total = 0
+  let pendingCount = 0
+  for (const row of rows) {
+    if (row.conversionStatus === 'pending') {
+      pendingCount++
+      continue
+    }
+    const cents = allocate(row, monthStart, monthEnd)
+    if (cents === 0) continue
+    total += cents
+    users.set(row.userName, (users.get(row.userName) ?? 0) + cents)
+    categories.set(row.category, (categories.get(row.category) ?? 0) + cents)
+  }
+  return {
+    month,
+    total,
+    byUser: [...users]
+      .map(([name, cents]) => ({ name, cents }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')),
+    byCategory: CATEGORIES.flatMap((category) => {
+      const cents = categories.get(category)
+      return cents === undefined ? [] : [{ category, cents }]
+    }),
+    pendingCount,
+  }
+}
+
+/** The Portuguese reply for a month summary; 'Nenhum gasto neste mês.' when it has nothing to show. */
+export function summaryReply(summary: MonthSummary) {
+  const { month, total, byUser, byCategory, pendingCount } = summary
+  if (total === 0 && pendingCount === 0) return 'Nenhum gasto neste mês.'
+  const lines = [`Resumo de ${monthName.format(new Date(`${month}-01T00:00:00Z`))}`]
+  lines.push(`Total: ${reais(total)}`)
+  if (byUser.length > 0) {
+    lines.push('Por pessoa:', ...byUser.map((u) => `${u.name}: ${reais(u.cents)}`))
+  }
+  if (byCategory.length > 0) {
+    lines.push(
+      'Por categoria:',
+      ...byCategory.map((c) => `${CATEGORY_LABELS_PT[c.category]}: ${reais(c.cents)}`),
+    )
+  }
+  if (pendingCount > 0) {
+    lines.push(
+      pendingCount === 1
+        ? '1 gasto com conversão pendente'
+        : `${pendingCount} gastos com conversão pendente`,
+    )
+  }
+  return lines.join('\n')
+}
+
+/** The summary of the current month of the group's local day at `now`. */
+export async function getMonthSummary(
+  deps: {
+    getTimezone: () => Promise<string>
+    findMonthExpensesWithAuthor: (start: string, end: string) => Promise<SummaryRow[]>
+  },
+  now: Date,
+) {
+  const month = monthOf(localDay(now, await deps.getTimezone()))
+  const { monthStart, monthEnd } = monthBounds(month)
+  return summarize(await deps.findMonthExpensesWithAuthor(monthStart, monthEnd), month)
+}
