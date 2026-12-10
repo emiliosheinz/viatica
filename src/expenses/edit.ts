@@ -1,6 +1,7 @@
 import type { ExpenseChanges, StoredExpense } from '../db/expenses.ts'
 import type { Conversion } from '../fx/convert.ts'
 import { rateDay } from '../fx/convert.ts'
+import { applyBrlCorrection } from '../fx/effective-rate.ts'
 import type { Classification } from '../llm/classify.ts'
 import { localDay, monthOf } from '../time/timezone.ts'
 import { statedUsage } from './add-expenses.ts'
@@ -54,9 +55,19 @@ export function editedFields(
     const usageEnd = changes.usageEnd ?? (singleDay ? usageStart : usage.usageEnd)
     usage = statedUsage({ usageStart, usageEnd }) ?? usage
   }
+  // Reais charged for a foreign-currency expense correct its rate, never its currency.
+  const correctsRate = changes.correctedBrlAmount != null && expense.originalCurrency !== 'BRL'
+  // An amount in reais (stated as BRL, or the charge itself) is that charge, not a new foreign total.
+  const amountInReais =
+    correctsRate && (changes.currency === 'BRL' || changes.amount === changes.correctedBrlAmount)
+  const currency = (amountInReais ? null : changes.currency) ?? expense.originalCurrency
+  // Reais charged for a BRL expense are simply its new amount.
+  const amount =
+    (amountInReais ? null : changes.amount) ??
+    (currency === 'BRL' ? changes.correctedBrlAmount : null)
   return {
-    originalAmount: changes.amount != null ? changes.amount.toFixed(2) : expense.originalAmount,
-    originalCurrency: changes.currency ?? expense.originalCurrency,
+    originalAmount: amount != null ? amount.toFixed(2) : expense.originalAmount,
+    originalCurrency: currency,
     category: changes.category ?? expense.category,
     description: changes.description ?? expense.description,
     purchasedAt,
@@ -65,8 +76,9 @@ export function editedFields(
 }
 
 /**
- * Writes the edited fields to the expense, reconverting to BRL with the rate of its purchase day when
- * the amount, currency or date changed. Undefined when the expense is gone or soft-deleted.
+ * Writes the edited fields to the expense. A charge in reais for a foreign-currency expense sets its
+ * effective rate; otherwise it is reconverted with the rate of its purchase day when the amount,
+ * currency or date changed. Undefined when the expense is gone or soft-deleted.
  */
 export async function applyExpenseEdit(
   deps: {
@@ -75,7 +87,14 @@ export async function applyExpenseEdit(
   },
   expense: StoredExpense,
   fields: EditedFields,
+  correctedBrlAmount?: number | null,
 ) {
+  if (correctedBrlAmount != null && fields.originalCurrency !== 'BRL') {
+    return deps.updateExpense(expense.id, {
+      ...fields,
+      ...applyBrlCorrection(fields, correctedBrlAmount),
+    })
+  }
   const reconvert =
     fields.originalAmount !== expense.originalAmount ||
     fields.originalCurrency !== expense.originalCurrency ||

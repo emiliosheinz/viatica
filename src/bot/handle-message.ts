@@ -309,7 +309,12 @@ async function editExpense(
       await reply(EXPENSE_MONTH_CLOSED)
       return
     }
-    edited = await applyExpenseEdit({ convert: deps.convert, updateExpense }, expense, fields)
+    edited = await applyExpenseEdit(
+      { convert: deps.convert, updateExpense },
+      expense,
+      fields,
+      changes.correctedBrlAmount,
+    )
     // Deleted between the lookup and the update.
     if (!edited) return
   }
