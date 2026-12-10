@@ -55,8 +55,18 @@ describe('correcting the stay of a flight', () => {
     ['ends on its start', { usageEnd: '2027-01-15' }],
     ['ends before its start', { usageEnd: '2027-01-10' }],
     ['starts after its end', { usageStart: '2027-05-20' }],
+    ['starts on its end', { usageStart: '2027-04-15' }],
   ])('keeps the stored stay when the change %s', (_name, changes) => {
     expect(usageOf(editedFields(flight(), changes, tz))).toEqual(['2027-01-15', '2027-04-15'])
+  })
+
+  it('keeps the stored end in its year when a new start passes it near New Year', () => {
+    const winter = flight({ usageStart: '2026-12-20', usageEnd: '2027-01-10' })
+
+    expect(usageOf(editedFields(winter, { usageStart: '2027-12-28' }, tz))).toEqual([
+      '2026-12-20',
+      '2027-01-10',
+    ])
   })
 
   it('still moves a stay to the one day a correction names with its start', () => {

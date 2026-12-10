@@ -432,17 +432,17 @@ function nextQuestion(
 /**
  * When the text writes exactly two numeric dates and one item has a period, the period must keep
  * those days and months in that order; a model that moved the end ('28/12 a 22/12' -> 22/01) makes
- * the period unclear so the bot asks. A one-day period is exempt unless the item is lodging: a stay
- * saved as one night under a stated range is unclear too.
+ * the period unclear so the bot asks. A one-day period is exempt unless the item is lodging or a
+ * flight: a stay saved as one night, or a flight with no end, under a stated range is unclear too.
  */
 function keepStatedDates(text: string, items: ExpenseItem[]) {
   const dates = statedDateRange(text)
   const periods = items.filter((item) => item.usageStart)
   const [period] = periods
   if (!dates || periods.length !== 1 || !period?.usageStart) return items
-  // A one-day non-lodging period (a bus there and back) keeps only the first date; a flight needs its stay anyway.
+  // A one-day period (a bus there and back) keeps only the first date; a stay and a flight span both.
   const oneDay = !period.usageEnd || period.usageEnd === period.usageStart
-  const days = oneDay && period.category !== 'lodging' ? 1 : 2
+  const days = oneDay && period.category !== 'lodging' && !period.flight ? 1 : 2
   const kept = [period.usageStart, period.usageEnd]
     .slice(0, days)
     .every(
@@ -1164,7 +1164,8 @@ async function answerDatesQuestion(
 /**
  * Completes the flight of an open stay question when the message is its author's in-time reply naming
  * the stay (and the outbound day, when the question asked for it too). The stay goes to every flight
- * still lacking one; the outbound day the question was asked about wins over a re-classified one.
+ * still lacking one, or to every flight when the original is no longer read that way; the outbound day
+ * the question was asked about wins over a re-classified one.
  */
 async function answerStayQuestion(
   deps: ClockedDeps,
@@ -1185,9 +1186,11 @@ async function answerStayQuestion(
       return (stated) => {
         // A range the re-classified original moves again is replaced by the answer, as for dates.
         const items = keepStatedDates(request.originalMessage, stated)
+        // A re-classified original that invents a stay never outranks the answer to the question.
+        const anyNeeds = items.some(flightNeeds)
         const noted = NOTED_CURRENCY.exec(request.originalMessage)?.[1] ?? null
         return items.map((item) => {
-          const stayed = flightNeeds(item)
+          const stayed = (anyNeeds ? flightNeeds(item) : item.flight)
             ? { ...item, ...usage, duration: null, periodVague: false }
             : item
           return { ...stayed, currency: stayed.currency ?? noted }

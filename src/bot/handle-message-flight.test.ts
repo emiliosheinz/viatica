@@ -246,6 +246,19 @@ describe('logging a flight', () => {
     expect(s.replies()).toEqual([STAY_QUESTION])
   })
 
+  it('asks for the stay when a stated range was read as a day and a length', async () => {
+    const s = setup({
+      classification: addition(
+        flightItem({ usageStart: '2027-01-15', duration: { count: 2, unit: 'month' } }),
+      ),
+    })
+
+    await s.post(updateWith('passagem JP 1200 reais de 15/01 até 20/03, uns 2 meses'))
+
+    expect(s.inserted).toEqual([])
+    expect(s.replies()).toEqual([STAY_QUESTION])
+  })
+
   it('asks for the stay of a flight with only its day, saving nothing', async () => {
     const s = setup({ classification: addition(flightItem({ usageStart: '2027-01-15' })) })
 
@@ -395,6 +408,20 @@ describe('answering the stay question', () => {
     const s = setup({
       classification: addition(flightItem({ usageStart: '2027-01-15', usageEnd: '2027-04-11' })),
       pending: stayRequest('passagem JP 1200 reais de 15/01 até 10/04', '2027-01-15'),
+      now: new Date((SENT_AT + 60) * 1000),
+    })
+
+    await s.post(reply('3 meses'))
+
+    expect(s.usage()).toEqual([['2027-01-15', '2027-04-15']])
+  })
+
+  it('saves the answered stay when the re-read original invents one', async () => {
+    const s = setup({
+      classification: addition(
+        flightItem({ usageStart: '2027-01-15', duration: { count: 1, unit: 'month' } }),
+      ),
+      pending: stayRequest(ORIGINAL, '2027-01-15'),
       now: new Date((SENT_AT + 60) * 1000),
     })
 

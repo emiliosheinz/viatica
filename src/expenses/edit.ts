@@ -76,10 +76,9 @@ export function editedFields(
     // Stated days complete the period as the new date left it, not as it was stored.
     const usageStart = changes.usageStart ?? usage.usageStart
     const singleDay = changes.usageStart && usage.usageStart === usage.usageEnd
-    const usageEnd =
-      changes.usageEnd ??
-      (changes.duration ? stayEnd(usageStart, changes.duration) : null) ??
-      (singleDay ? usageStart : usage.usageEnd)
+    const statedEnd =
+      changes.usageEnd ?? (changes.duration ? stayEnd(usageStart, changes.duration) : null)
+    const usageEnd = statedEnd ?? (singleDay ? usageStart : usage.usageEnd)
     const stated = statedUsage({ usageStart, usageEnd })
     // A new end or length alone never shrinks a period spanning days to end on or before its start;
     // a correction naming the start too ('foi só dia 20/04') still moves it.
@@ -88,7 +87,10 @@ export function editedFields(
       usage.usageEnd > usage.usageStart &&
       stated &&
       stated.usageEnd <= stated.usageStart
-    usage = stated && !collapses ? stated : usage
+    // A new start alone keeps the stored end, a full date: one it passes keeps the stored period
+    // instead of rolling that end into the next year.
+    const passesStoredEnd = !statedEnd && !singleDay && usageEnd <= usageStart
+    usage = stated && !collapses && !passesStoredEnd ? stated : usage
   }
   // Reais charged for a foreign-currency expense correct its rate, never its currency.
   const correctsRate = changes.correctedBrlAmount != null && expense.originalCurrency !== 'BRL'
