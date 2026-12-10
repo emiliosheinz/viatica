@@ -25,6 +25,14 @@ export function parseCurrency(word: string) {
 
 const ISO_CURRENCIES = new Set(Intl.supportedValuesOf('currency'))
 
+/** true for a yes ('sim', 'yes'), false for a no ('não', 'no'), undefined for anything else. */
+export function parseYesNo(text: string) {
+  const answer = normalize(text.trim()).replace(/[.!]+$/, '')
+  if (answer === 'sim' || answer === 'yes') return true
+  if (answer === 'nao' || answer === 'no') return false
+  return undefined
+}
+
 /**
  * The one currency a reply names ('euros', 'em reais!', 'ARS'), or undefined when it names none or
  * several. A reply with a number is an expense of its own ('café 5 euros'), not an answer.

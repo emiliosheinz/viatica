@@ -16,6 +16,7 @@ import {
   findMonthExpensesWithAuthor,
   insertExpenses,
   setBotMessageId,
+  softDeleteExpenses,
   updateExpense,
 } from './db/expenses.ts'
 import {
@@ -83,6 +84,7 @@ const handleMessage = createHandleMessage({
   setBotMessageId: (ids, botMessageId) => setBotMessageId(db, ids, botMessageId),
   findExpensesByBotMessage: (botMessageId) => findExpensesByBotMessage(db, botMessageId),
   updateExpense: (id, changes) => updateExpense(db, id, changes),
+  softDeleteExpenses: (ids) => softDeleteExpenses(db, ids),
   getDailyBalance: () => getDailyBalance(balanceDeps, new Date()),
   getBalance: () => getBalance(balanceDeps, new Date()),
   budgetNotes: (rows) =>

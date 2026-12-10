@@ -97,7 +97,7 @@ const INSTRUCTIONS = `You read messages a couple sends to their travel expense b
 Intents:
 - ADD_EXPENSE: the message reports money spent. List every expense in items, one per amount.
 - EDIT_EXPENSE: corrects an expense already logged.
-- DELETE_EXPENSE: asks to remove an expense.
+- DELETE_EXPENSE: asks to remove an expense, or says it was fully refunded (a partial refund is EDIT_EXPENSE).
 - SET_BUDGET: sets the monthly budget.
 - SET_TIMEZONE: says where they are now or which timezone to use.
 - GET_BALANCE: asks how much is left to spend.

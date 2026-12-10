@@ -1,5 +1,6 @@
+import { z } from 'zod'
 import { BUDGET_NOT_IN_REAIS, budgetSetReply, budgetStart } from '../budget/budgets.ts'
-import { type Balance, balanceReply } from '../budget/daily-limit.ts'
+import { type Balance, balanceLine, balanceReply } from '../budget/daily-limit.ts'
 import type { ExpenseChanges, StoredExpense } from '../db/expenses.ts'
 import type { NewPendingRequest, PendingRequest } from '../db/pending-requests.ts'
 import {
@@ -17,11 +18,20 @@ import {
   isClosedMonth,
   isUnchanged,
 } from '../expenses/edit.ts'
-import { parseCurrencyReply, parseDatesReply, parseSimple } from '../expenses/parse-simple.ts'
+import {
+  parseCurrencyReply,
+  parseDatesReply,
+  parseSimple,
+  parseYesNo,
+} from '../expenses/parse-simple.ts'
 import {
   CURRENCY_QUESTION,
   DATES_QUESTION,
+  DELETE_ANSWER_UNCLEAR,
+  deleteQuestion,
   EDIT_NOT_APPLIED,
+  EXPENSE_DELETED,
+  EXPENSE_KEPT,
   EXPENSE_MONTH_CLOSED,
   HELP,
   TIMEZONE_NOT_RECOGNIZED,
@@ -64,6 +74,8 @@ type Deps = AddExpensesDeps & {
   /** Live expenses a bot message confirmed. Unwired (or without updateExpense), replies never edit. */
   findExpensesByBotMessage?: (telegramBotMessageId: number) => Promise<StoredExpense[]>
   updateExpense?: (id: number, changes: ExpenseChanges) => Promise<StoredExpense | undefined>
+  /** Unwired, delete requests are ignored. */
+  softDeleteExpenses?: (ids: number[]) => Promise<void>
 }
 
 type ClockedDeps = Deps & { now: () => Date }
@@ -109,6 +121,7 @@ export function createHandleMessage({
     const timezone = await deps.getTimezone()
     if (await answerCurrencyQuestion(deps, { userId: user.id, message, timezone })) return
     if (await answerDatesQuestion(deps, { userId: user.id, message, timezone })) return
+    if (await answerDeleteQuestion(deps, { userId: user.id, message })) return
 
     const linked = await linkedExpenses(deps, message)
     if (linked.length === 0) {
@@ -140,6 +153,10 @@ export function createHandleMessage({
     const changesSomething = changes && Object.values(changes).some((value) => value != null)
     if (classification.intent === 'EDIT_EXPENSE' && changesSomething && linked.length > 0) {
       await editExpense(deps, { message, linked, changes, timezone })
+      return
+    }
+    if (classification.intent === 'DELETE_EXPENSE' && linked.length > 0) {
+      await askDelete(deps, { userId: user.id, message, linked, timezone })
       return
     }
 
@@ -311,6 +328,87 @@ async function editExpense(
   await deps.setBotMessageId([edited.id], messageId)
 }
 
+const deletePayloadSchema = z.object({ expenseIds: z.array(z.number().int()).min(1) })
+
+/**
+ * Asks to confirm deleting the one expense the replied confirmation names; nothing is deleted until
+ * a 'sim' to the question. Refuses closed-month expenses and asks which one for several.
+ */
+async function askDelete(
+  deps: ClockedDeps,
+  input: { userId: number; message: TelegramMessage; linked: StoredExpense[]; timezone: string },
+) {
+  const { userId, message, linked, timezone } = input
+  const reply = (text: string) =>
+    deps.sendMessage({ chatId: message.chatId, text, replyToMessageId: message.messageId })
+  if (!deps.softDeleteExpenses) return
+  if (linked.length > 1) {
+    await reply(WHICH_EXPENSE)
+    return
+  }
+  const [expense] = linked
+  if (!expense) throw new Error('askDelete needs a linked expense')
+  if (isClosedMonth(expense, deps.now(), timezone)) {
+    await reply(EXPENSE_MONTH_CLOSED)
+    return
+  }
+  await ask(deps, {
+    userId,
+    message,
+    type: 'confirm_delete',
+    text: deleteQuestion(expense),
+    payload: { expenseIds: [expense.id] } satisfies z.infer<typeof deletePayloadSchema>,
+  })
+}
+
+/**
+ * Answers the author's in-time reply to a delete question: 'sim' soft-deletes the expenses and replies
+ * with the balance, 'não' keeps them, anything else asks again. Returns false when the message is
+ * not such a reply, so it is handled as a new message.
+ */
+async function answerDeleteQuestion(
+  deps: ClockedDeps,
+  input: { userId: number; message: TelegramMessage },
+) {
+  const { userId, message } = input
+  if (message.replyToMessageId === undefined || !deps.softDeleteExpenses) return false
+  const question = { telegramBotMessageId: message.replyToMessageId, userId }
+  const request = await deps.findPendingRequest({
+    ...question,
+    type: 'confirm_delete',
+    at: message.sentAt,
+  })
+  if (!request) return false
+
+  const answer = parseYesNo(message.text)
+  if (answer === undefined) {
+    await ask(deps, {
+      userId,
+      message,
+      type: 'confirm_delete',
+      text: DELETE_ANSWER_UNCLEAR,
+      original: { message: request.originalMessage, sentAt: request.originalSentAt },
+      payload: request.payload,
+    })
+  } else {
+    const reply = (text: string) =>
+      deps.sendMessage({ chatId: message.chatId, text, replyToMessageId: message.messageId })
+    if (answer) {
+      const { expenseIds } = deletePayloadSchema.parse(request.payload)
+      await deps.softDeleteExpenses(expenseIds)
+      await reply(
+        deps.getDailyBalance
+          ? `${EXPENSE_DELETED}\n${balanceLine(await deps.getDailyBalance())}`
+          : EXPENSE_DELETED,
+      )
+    } else {
+      await reply(EXPENSE_KEPT)
+    }
+  }
+  await deps.deletePendingRequest(question)
+  return true
+}
+
 /**
  * Re-extracts an edited message and updates the live expenses it created to match, then confirms the
  * changed ones in a reply to it. Does nothing when it created none or nothing changed. Refuses when a
@@ -410,9 +508,10 @@ async function ask(
     text: string
     /** What the request re-classifies when answered; the message's own text and time by default. */
     original?: { message: string; sentAt: Date }
+    payload?: unknown
   },
 ) {
-  const { userId, message, type, text, original } = input
+  const { userId, message, type, text, original, payload } = input
   const { messageId } = await deps.sendMessage({
     chatId: message.chatId,
     text,
@@ -424,6 +523,7 @@ async function ask(
     originalMessage: original?.message ?? message.text,
     telegramBotMessageId: messageId,
     originalSentAt: original?.sentAt ?? message.sentAt,
+    payload,
     // A redelivery handled after the window would ask a question that is already closed, so the
     // window starts when the question is asked, not when the expense was sent.
     expiresAt: new Date(

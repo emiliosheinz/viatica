@@ -6,6 +6,7 @@ import {
   check,
   date,
   integer,
+  jsonb,
   numeric,
   pgEnum,
   pgTable,
@@ -129,7 +130,11 @@ export const budgetAlerts = pgTable('budget_alerts', {
   sentAt: timestamp('sent_at', { withTimezone: true }).notNull().defaultNow(),
 })
 
-export const pendingRequestType = pgEnum('pending_request_type', ['currency', 'dates'])
+export const pendingRequestType = pgEnum('pending_request_type', [
+  'currency',
+  'dates',
+  'confirm_delete',
+])
 
 /** A question the bot asked and is waiting on; a reply to it after expires_at is a new message. */
 export const pendingRequests = pgTable('pending_requests', {
@@ -143,5 +148,7 @@ export const pendingRequests = pgTable('pending_requests', {
   originalSentAt: timestamp('original_sent_at', { withTimezone: true }).notNull(),
   telegramBotMessageId: bigint('telegram_bot_message_id', { mode: 'number' }).notNull().unique(),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  // What the question is about, e.g. the expense ids a confirm_delete would delete; validated on read.
+  payload: jsonb(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })
