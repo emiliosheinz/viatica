@@ -598,7 +598,7 @@ async function actOnExpense(
       userId,
       message,
       type: 'choose_expense',
-      text: chooseExpenseQuestion(candidates),
+      text: chooseExpenseQuestion(candidates, action.kind),
       payload: {
         candidateIds: candidates.map((row) => row.id),
         action: action.kind,
@@ -610,9 +610,12 @@ async function actOnExpense(
   if (action.kind === 'edit') {
     await editExpense(deps, { userId, message, expense, changes: action.changes, timezone })
   } else {
-    await askDelete(deps, { userId, message, expense, timezone })
+    await askDelete(deps, { userId, message, expenses: [expense], timezone })
   }
 }
+
+/** One or more 1-2 digit numbers separated by commas, spaces or 'e'. */
+const CHOICE = /^\s*\d{1,2}(?:(?:\s*,\s*|\s+e\s+|\s+)\d{1,2})*\s*$/i
 
 const choosePayloadSchema = z.object({
   candidateIds: z.array(z.number().int()).min(1),
@@ -630,8 +633,8 @@ async function answerChooseQuestion(
   input: { userId: number; message: TelegramMessage; timezone: string },
 ) {
   const { userId, message, timezone } = input
-  const choice = /^\s*(\d{1,2})\s*$/.exec(message.text)?.[1]
-  if (!choice || !deps.findLiveExpensesByIds) return false
+  if (!CHOICE.test(message.text) || !deps.findLiveExpensesByIds) return false
+  const choices = message.text.match(/\d+/g)?.map(Number) ?? []
   const request =
     message.replyToMessageId !== undefined
       ? await deps.findPendingRequest({
@@ -644,8 +647,11 @@ async function answerChooseQuestion(
   if (!request) return false
   const question = { telegramBotMessageId: request.telegramBotMessageId, userId }
   const payload = choosePayloadSchema.parse(request.payload)
-  const id = payload.candidateIds[Number(choice) - 1]
-  if (id === undefined) {
+  // Several numbers only answer a delete question.
+  if (choices.length > 1 && payload.action !== 'delete') return false
+  const ids = [...new Set(choices)].map((choice) => payload.candidateIds[choice - 1])
+  const picked = ids.filter((id) => id !== undefined)
+  if (picked.length < ids.length) {
     await deps.sendMessage({
       chatId: message.chatId,
       text: chooseOutOfRange(payload.candidateIds.length),
@@ -654,12 +660,16 @@ async function answerChooseQuestion(
     return true
   }
 
-  const candidates = await deps.findLiveExpensesByIds([id])
+  const candidates = await deps.findLiveExpensesByIds(picked)
   const action: ExpenseAction =
     payload.action === 'edit' && payload.changes
       ? { kind: 'edit', changes: payload.changes }
       : { kind: 'delete' }
-  await actOnExpense(deps, { userId, message, timezone, action, candidates })
+  if (picked.length > 1 && candidates.length > 0) {
+    await askDelete(deps, { userId, message, expenses: candidates, timezone })
+  } else {
+    await actOnExpense(deps, { userId, message, timezone, action, candidates })
+  }
   await deps.deletePendingRequest(question)
   return true
 }
@@ -716,18 +726,18 @@ async function editExpense(
 const deletePayloadSchema = z.object({ expenseIds: z.array(z.number().int()).min(1) })
 
 /**
- * Asks to confirm deleting the expense; nothing is deleted until a 'sim' to the question. Refuses
- * closed-month expenses.
+ * Asks to confirm deleting the expenses; nothing is deleted until a 'sim' to the question. Refuses
+ * when any is in a closed month.
  */
 async function askDelete(
   deps: ClockedDeps,
-  input: { userId: number; message: TelegramMessage; expense: StoredExpense; timezone: string },
+  input: { userId: number; message: TelegramMessage; expenses: StoredExpense[]; timezone: string },
 ) {
-  const { userId, message, expense, timezone } = input
+  const { userId, message, expenses, timezone } = input
   const reply = (text: string) =>
     deps.sendMessage({ chatId: message.chatId, text, replyToMessageId: message.messageId })
   if (!deps.softDeleteExpenses) return
-  if (isClosedMonth(expense, deps.now(), timezone)) {
+  if (expenses.some((expense) => isClosedMonth(expense, deps.now(), timezone))) {
     await reply(EXPENSE_MONTH_CLOSED)
     return
   }
@@ -735,8 +745,10 @@ async function askDelete(
     userId,
     message,
     type: 'confirm_delete',
-    text: deleteQuestion([expense]),
-    payload: { expenseIds: [expense.id] } satisfies z.infer<typeof deletePayloadSchema>,
+    text: deleteQuestion(expenses),
+    payload: { expenseIds: expenses.map((expense) => expense.id) } satisfies z.infer<
+      typeof deletePayloadSchema
+    >,
   })
 }
 

@@ -90,16 +90,21 @@ export const EXPENSE_MONTH_CLOSED = 'Esse gasto é de um mês já fechado e não
 export const NEW_EXPENSE_MONTH_CLOSED =
   'Esse gasto é de um mês já fechado, então não registrei nada.'
 
-/** A numbered list of the expenses to pick from, each with its amount and first usage day. */
+/** A numbered list of the expenses to pick from, each with its amount and first usage day; a delete may pick several. */
 export function chooseExpenseQuestion(
   rows: (Pick<ReplyRow, 'originalAmount' | 'originalCurrency' | 'description'> & {
     usageStart: string
   })[],
+  action: 'edit' | 'delete' = 'edit',
 ) {
   const lines = rows.map(
     (row, i) => `${i + 1}. ${row.description} (${amountLabel(row)}) em ${dayLabel(row.usageStart)}`,
   )
-  return ['Qual gasto?', ...lines, 'Responda com o número.'].join('\n')
+  const answer =
+    action === 'delete'
+      ? 'Responda com o número (ou vários, ex.: 1 e 2).'
+      : 'Responda com o número.'
+  return ['Qual gasto?', ...lines, answer].join('\n')
 }
 
 /** 'Últimos gastos:' then one '09/12 · jantar · R$ 60,00' line per expense, in the order given. */

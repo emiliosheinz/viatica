@@ -263,7 +263,7 @@ describe('deleting an expense by replying to its confirmation', () => {
       }),
     ])
     expect(sendMessage.mock.calls[0]?.[0].text).toBe(
-      'Qual gasto?\n1. almoço (R$ 15,00) em 09/12\n2. almoço (R$ 15,00) em 09/12\nResponda com o número.',
+      'Qual gasto?\n1. almoço (R$ 15,00) em 09/12\n2. almoço (R$ 15,00) em 09/12\nResponda com o número (ou vários, ex.: 1 e 2).',
     )
   })
 })
