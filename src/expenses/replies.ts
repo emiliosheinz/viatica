@@ -39,6 +39,8 @@ export const CURRENCY_QUESTION = 'Qual moeda? Reais, euros, dólares…'
 
 export const DATES_QUESTION = 'Quais datas? Ex.: 20/04 a 20/05'
 
+export const DATES_NOT_UNDERSTOOD = 'Não entendi as datas. Ex.: 20/04 a 20/05'
+
 export const AMOUNT_MISSING =
   'Faltou o valor. Envie o gasto de novo com o valor, ex.: uber 25 reais.'
 

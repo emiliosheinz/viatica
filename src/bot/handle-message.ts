@@ -28,6 +28,7 @@ import {
   AMOUNT_MISSING,
   CURRENCY_QUESTION,
   chooseExpenseQuestion,
+  DATES_NOT_UNDERSTOOD,
   DATES_QUESTION,
   DELETE_ANSWER_UNCLEAR,
   deleteQuestion,
@@ -211,7 +212,10 @@ export function createHandleMessage({
       await setBudget(deps, { userId: user.id, message, timezone, budget: classification.budget })
       return
     }
-    if (classification.intent !== 'ADD_EXPENSE' || classification.items.length === 0) return
+    if (classification.intent !== 'ADD_EXPENSE' || classification.items.length === 0) {
+      await rejectDatesAnswer(deps, { userId: user.id, message })
+      return
+    }
     const items = withAmounts(classification.items)
     if (!items) {
       await deps.sendMessage({
@@ -721,6 +725,24 @@ async function answerDatesQuestion(
         })
       }
     },
+  })
+}
+
+/** Tells the author of an open dates question that their reply was not read as dates; the question stays open for another reply. */
+async function rejectDatesAnswer(deps: Deps, input: { userId: number; message: TelegramMessage }) {
+  const { userId, message } = input
+  if (message.replyToMessageId === undefined) return
+  const request = await deps.findPendingRequest({
+    telegramBotMessageId: message.replyToMessageId,
+    userId,
+    type: 'dates',
+    at: message.sentAt,
+  })
+  if (!request) return
+  await deps.sendMessage({
+    chatId: message.chatId,
+    text: DATES_NOT_UNDERSTOOD,
+    replyToMessageId: message.messageId,
   })
 }
 
