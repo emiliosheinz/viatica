@@ -1,18 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createApp } from '../app.ts'
-import type { DailyBalance } from '../budget/daily-limit.ts'
 import type { NewExpense, StoredExpense } from '../db/expenses.ts'
 import type { PendingRequest } from '../db/pending-requests.ts'
 import type { Classification } from '../llm/classify.ts'
 import { createHandleMessage } from './handle-message.ts'
 
 const ana = { id: 1, name: 'Ana' }
-const getDailyBalance = async (): Promise<DailyBalance | null> => ({
-  dailyLimit: 50_000,
-  spentToday: 18_750,
-  leftToday: 31_250,
-})
-const balanceText = 'Restam hoje: R$ 312,50'
+const balanceText = ['Restam hoje: R$ 312,50', 'Restam no mês: R$ 9.000,00']
+const balanceLines = async () => balanceText
 
 function updateWith(
   text: string,
@@ -107,7 +102,7 @@ function setup({
           ? pending
           : undefined,
       deletePendingRequest: async () => {},
-      getDailyBalance,
+      balanceLines,
     }),
   })
   const post = (body: unknown) =>
@@ -126,9 +121,9 @@ describe('balance line in replies', () => {
     await s.post(updateWith('25 eur lunch'))
 
     const lines = s.sendMessage.mock.calls[0]?.[0].text.split('\n')
-    expect(lines).toHaveLength(2)
+    expect(lines).toHaveLength(3)
     expect(lines?.[0]).toMatch(/^Registrado:/)
-    expect(lines?.[1]).toBe(balanceText)
+    expect(lines?.slice(1)).toEqual(balanceText)
   })
 
   it('ends the re-confirmation of stored rows with one balance line', async () => {
@@ -137,8 +132,8 @@ describe('balance line in replies', () => {
     await s.post(updateWith('25 eur lunch'))
 
     const lines = s.sendMessage.mock.calls[0]?.[0].text.split('\n')
-    expect(lines).toHaveLength(3)
-    expect(lines?.at(-1)).toBe(balanceText)
+    expect(lines).toHaveLength(4)
+    expect(lines?.slice(-2)).toEqual(balanceText)
   })
 
   it('ends the confirmation of an expense completed by a currency answer with the balance line', async () => {
@@ -164,7 +159,7 @@ describe('balance line in replies', () => {
     await s.post(updateWith('euros', { messageId: 50, date: askedAt + 120, replyTo: 777 }))
 
     const lines = s.sendMessage.mock.calls[0]?.[0].text.split('\n')
-    expect(lines).toHaveLength(2)
-    expect(lines?.[1]).toBe(balanceText)
+    expect(lines).toHaveLength(3)
+    expect(lines?.slice(1)).toEqual(balanceText)
   })
 })

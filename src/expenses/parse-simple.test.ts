@@ -43,7 +43,7 @@ describe('parseSimple', () => {
     ['a written date', '25 eur lunch 3/12'],
     ['a thousands separator', '1.200 reais hotel'],
     ['three decimals', '12.345 eur lunch'],
-    ['an unsupported currency', '25 gbp lunch'],
+    ['an unsupported currency', '25 chf lunch'],
     ['an empty message', ''],
     ['a second currency word', '25 eur lunch dollars'],
     ['a weekday', '25 eur lunch sexta'],
@@ -68,7 +68,7 @@ describe('parseCurrency', () => {
   })
 
   it('returns undefined for a word that names no currency', () => {
-    expect(parseCurrency('libras')).toBeUndefined()
+    expect(parseCurrency('pesos')).toBeUndefined()
   })
 })
 

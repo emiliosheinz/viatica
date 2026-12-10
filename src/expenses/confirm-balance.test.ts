@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { DailyBalance } from '../budget/daily-limit.ts'
 import type { NewExpense, StoredExpense } from '../db/expenses.ts'
 import type { TelegramMessage } from '../telegram/update.ts'
 import { addExpenses, confirmExpenses, type ExpenseItem } from './add-expenses.ts'
@@ -20,7 +19,7 @@ const uber: ExpenseItem = {
   description: 'uber',
   date: null,
 }
-const balance: DailyBalance = { dailyLimit: 50_000, spentToday: 18_750, leftToday: 31_250 }
+const balance = ['Restam hoje: R$ 312,50', 'Restam no mês: R$ 9.000,00']
 
 function stored(row: NewExpense, id: number, botId: number | null): StoredExpense {
   return {
@@ -35,14 +34,14 @@ function stored(row: NewExpense, id: number, botId: number | null): StoredExpens
   } as StoredExpense
 }
 
-function setup({ botId = null as number | null, result = balance as DailyBalance | null } = {}) {
+function setup({ botId = null as number | null, result = balance } = {}) {
   const inserted: NewExpense[][] = []
   const sendMessage = vi.fn(
     async (_input: { chatId: number; text: string; replyToMessageId?: number }) => ({
       messageId: 777,
     }),
   )
-  const getDailyBalance = vi.fn(async () => result)
+  const balanceLines = vi.fn(async (_rows: StoredExpense[]) => result)
   const deps = {
     convert: async (amount: number) => ({
       status: 'converted' as const,
@@ -56,9 +55,9 @@ function setup({ botId = null as number | null, result = balance as DailyBalance
       (inserted[0] ?? []).map((row, i) => stored(row, i + 1, botId)),
     setBotMessageId: async () => {},
     sendMessage,
-    getDailyBalance,
+    balanceLines,
   }
-  return { deps, sendMessage, getDailyBalance }
+  return { deps, sendMessage, balanceLines }
 }
 
 const run = (s: ReturnType<typeof setup>, items: ExpenseItem[]) =>
@@ -70,7 +69,9 @@ describe('balance line in the confirmation', () => {
     const s = setup()
     await run(s, [uber])
 
-    expect(sentText(s)).toBe('Registrado: R$ 20,00 · transporte · uber\nRestam hoje: R$ 312,50')
+    expect(sentText(s)).toBe(
+      'Registrado: R$ 20,00 · transporte · uber\nRestam hoje: R$ 312,50\nRestam no mês: R$ 9.000,00',
+    )
   })
 
   it('adds the balance line once after every item of a multi-item message', async () => {
@@ -82,19 +83,22 @@ describe('balance line in the confirmation', () => {
         'Registrado: R$ 20,00 · transporte · uber',
         'Registrado: R$ 20,00 · transporte · metro',
         'Restam hoje: R$ 312,50',
+        'Restam no mês: R$ 9.000,00',
       ].join('\n'),
     )
   })
 
   it('says no budget is defined when there is none', async () => {
-    const s = setup({ result: null })
+    const s = setup({ result: ['Nenhum orçamento definido'] })
     await run(s, [uber])
 
     expect(sentText(s)).toBe('Registrado: R$ 20,00 · transporte · uber\nNenhum orçamento definido')
   })
 
   it('adds the balance line when re-confirming stored rows', async () => {
-    const s = setup({ result: { ...balance, leftToday: -4_000 } })
+    const s = setup({
+      result: ['Limite de hoje excedido em R$ 40,00', 'Restam no mês: R$ 9.000,00'],
+    })
     const row = stored(
       {
         userId: 7,
@@ -118,7 +122,8 @@ describe('balance line in the confirmation', () => {
 
     expect(sentText(s)).toBe(
       'Registrado: R$ 20,00 · transporte · uber\n' +
-        'Limite de hoje excedido em R$ 40,00; os próximos dias foram reduzidos.',
+        'Limite de hoje excedido em R$ 40,00\n' +
+        'Restam no mês: R$ 9.000,00',
     )
   })
 
@@ -127,6 +132,6 @@ describe('balance line in the confirmation', () => {
     await run(s, [uber])
 
     expect(s.sendMessage).not.toHaveBeenCalled()
-    expect(s.getDailyBalance).not.toHaveBeenCalled()
+    expect(s.balanceLines).not.toHaveBeenCalled()
   })
 })

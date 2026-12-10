@@ -63,12 +63,23 @@ export async function updateExpense(db: Database['db'], id: number, changes: Exp
   return row
 }
 
-/** The author's latest live expenses, newest first. */
-export async function findLatestExpenses(db: Database['db'], userId: number, limit: number) {
+/** The author's latest live expenses created since `since` (all time when omitted), newest first. */
+export async function findLatestExpenses(
+  db: Database['db'],
+  userId: number,
+  limit: number,
+  since?: Date,
+) {
   return db
     .select()
     .from(expenses)
-    .where(and(eq(expenses.userId, userId), isNull(expenses.deletedAt)))
+    .where(
+      and(
+        eq(expenses.userId, userId),
+        isNull(expenses.deletedAt),
+        since && gte(expenses.createdAt, since),
+      ),
+    )
     .orderBy(desc(expenses.createdAt), desc(expenses.id))
     .limit(limit)
 }
