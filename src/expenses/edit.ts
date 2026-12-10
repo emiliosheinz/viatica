@@ -55,13 +55,25 @@ export function editedFields(
     usage = statedUsage({ usageStart, usageEnd }) ?? usage
   }
   return {
-    originalAmount: changes.amount != null ? changes.amount.toFixed(2) : expense.originalAmount,
+    originalAmount: newAmount(expense, changes) ?? expense.originalAmount,
     originalCurrency: changes.currency ?? expense.originalCurrency,
     category: changes.category ?? expense.category,
     description: changes.description ?? expense.description,
     purchasedAt,
     ...usage,
   }
+}
+
+/**
+ * The stated new total, else the amount left after a partial refund ('YYYY.YY'). A refund that leaves
+ * nothing is not a partial one, so it changes no amount.
+ */
+function newAmount(expense: StoredExpense, changes: EditChanges) {
+  if (changes.amount != null) return changes.amount.toFixed(2)
+  if (changes.refundAmount == null) return undefined
+  const cents =
+    Math.round(Number(expense.originalAmount) * 100) - Math.round(changes.refundAmount * 100)
+  return cents > 0 ? (cents / 100).toFixed(2) : undefined
 }
 
 /**

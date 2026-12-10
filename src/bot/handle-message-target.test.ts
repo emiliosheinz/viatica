@@ -319,4 +319,30 @@ describe('picking the expense an edit or delete targets', () => {
       'Não encontrei esse gasto entre os seus últimos.',
     )
   })
+
+  it('subtracts a refund from the expense chosen by number', async () => {
+    const { post, updates } = setup({
+      recent: [uber2, uber1],
+      pending: [choice({ candidateIds: [13, 12], action: 'edit', changes: { refundAmount: 5 } })],
+    })
+
+    await post(message('1', { replyTo: choiceId }))
+
+    expect(updates).toEqual([
+      { id: 13, changes: expect.objectContaining({ originalAmount: '17.00' }) },
+    ])
+  })
+
+  it('subtracts a refund from the expense the model picks', async () => {
+    const { post, updates } = setup({
+      recent: [lunch],
+      classification: edit({ refundAmount: 5 }, { expenseId: 11, candidateIds: [] }),
+    })
+
+    await post(message('recebi 5 de volta do almoço'))
+
+    expect(updates).toEqual([
+      { id: 11, changes: expect.objectContaining({ originalAmount: '10.00' }) },
+    ])
+  })
 })

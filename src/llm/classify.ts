@@ -27,6 +27,8 @@ export const editChangesSchema = z.object({
   date: z.iso.date().nullish(),
   usageStart: z.iso.date().nullish(),
   usageEnd: z.iso.date().nullish(),
+  // The bot subtracts it from the target expense, which the model may not know yet.
+  refundAmount: z.number().positive().max(999_999_999.99).multipleOf(0.01).nullish(),
 })
 
 const classificationSchema = z
@@ -137,7 +139,8 @@ budget is null unless the intent is SET_BUDGET. Then:
 - year: only when the message states the year, else null. Never infer it.
 
 changes is null unless the intent is EDIT_EXPENSE. Then it holds only the fields the message changes, each with the same meaning as in items; leave out the others:
-- amount: the new total. A partial refund ('got 10 back') is the replied expense's amount minus the refund.
+- amount: the new total. Leave it out for a partial refund.
+- refundAmount: the amount given back in a partial refund ('got 10 back'), in the expense's currency.
 - currency, category, description, date, usageStart, usageEnd: as for items.
 
 target is null unless the intent is EDIT_EXPENSE or DELETE_EXPENSE and Recent expenses are listed. Then:
