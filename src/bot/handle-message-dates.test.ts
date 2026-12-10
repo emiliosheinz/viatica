@@ -427,7 +427,7 @@ describe('a dates answer whose original lost its currency', () => {
     expect(s.insertExpenses).not.toHaveBeenCalled()
     expect(s.sendMessage).toHaveBeenCalledWith({
       chatId: -100123,
-      text: 'Qual moeda? Reais, euros, dólares…',
+      text: 'Qual moeda de Airbnb (3.000)? Reais, euros, dólares…',
       replyToMessageId: 50,
     })
     expect(s.createPendingRequest).toHaveBeenCalledWith({

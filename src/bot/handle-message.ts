@@ -45,9 +45,9 @@ import {
   AMOUNT_NEGATIVE,
   AMOUNT_NOT_POSITIVE,
   CURRENCY_NOT_UNDERSTOOD,
-  CURRENCY_QUESTION,
   chooseExpenseQuestion,
   chooseOutOfRange,
+  currencyQuestion,
   DATES_NOT_UNDERSTOOD,
   DATES_QUESTION,
   DELETE_ANSWER_UNCLEAR,
@@ -353,7 +353,12 @@ async function handleNewMessage(
     return
   }
   if (items.some((item) => item.currency === null)) {
-    await ask(deps, { userId: userId, message, type: 'currency', text: CURRENCY_QUESTION })
+    await ask(deps, {
+      userId: userId,
+      message,
+      type: 'currency',
+      text: currencyQuestion(missingCurrency(items)),
+    })
     return
   }
   const checked = keepStatedDates(message.text, items)
@@ -498,6 +503,10 @@ async function balanceAnswer(
 }
 
 /** The items when every one states a positive amount; undefined when any lacks one or is not above zero, so nothing is saved. */
+function missingCurrency(items: ExpenseItem[]) {
+  return items.filter((item) => item.currency === null)
+}
+
 function withAmounts(items: Classification['items']): ExpenseItem[] | undefined {
   return items.every((item): item is ExpenseItem => item.amount !== null && item.amount > 0)
     ? items
@@ -1132,7 +1141,7 @@ async function completeQuestion(
         userId,
         message,
         type: 'currency',
-        text: CURRENCY_QUESTION,
+        text: currencyQuestion(missingCurrency(items)),
         original: { message: request.originalMessage, sentAt: originalSentAt },
       })
     } else if (followUp && items.some(hasUnclearPeriod)) {

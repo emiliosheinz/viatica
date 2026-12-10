@@ -4,12 +4,7 @@ import { BUDGET_NOT_IN_REAIS } from '../budget/budgets.ts'
 import type { NewExpense, StoredExpense } from '../db/expenses.ts'
 import type { NewPendingRequest, PendingRequest } from '../db/pending-requests.ts'
 import { CATEGORY_LABELS_PT } from '../expenses/categories.ts'
-import {
-  CURRENCY_QUESTION,
-  HELP,
-  NOT_UNDERSTOOD,
-  TIMEZONE_NOT_RECOGNIZED,
-} from '../expenses/replies.ts'
+import { HELP, NOT_UNDERSTOOD, TIMEZONE_NOT_RECOGNIZED } from '../expenses/replies.ts'
 import type { Conversion } from '../fx/convert.ts'
 import { type Classification, INTENTS } from '../llm/classify.ts'
 import { createHandleMessage } from './handle-message.ts'
@@ -349,7 +344,7 @@ describe('createHandleMessage', () => {
     expect(s.sendMessage).toHaveBeenCalledTimes(1)
     expect(s.sendMessage).toHaveBeenCalledWith({
       chatId: -100123,
-      text: CURRENCY_QUESTION,
+      text: 'Qual moeda de lunch (25)? Reais, euros, dólares…',
       replyToMessageId: 42,
     })
     expect(s.createPendingRequest).toHaveBeenCalledTimes(1)

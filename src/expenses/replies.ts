@@ -41,8 +41,6 @@ export function timezoneSetReply(timezone: string, now: Date) {
   return `Fuso horário definido: ${timezone} (${clock(timezone).format(now)} agora).`
 }
 
-export const CURRENCY_QUESTION = 'Qual moeda? Reais, euros, dólares…'
-
 export const CURRENCY_NOT_UNDERSTOOD =
   'Não entendi a moeda. Responda com o nome ou o código, ex.: pesos argentinos ou ARS.'
 
@@ -128,6 +126,15 @@ export function amountLabel(row: Pick<ReplyRow, 'originalAmount' | 'originalCurr
 }
 
 const listFormat = new Intl.ListFormat('pt-BR', { type: 'conjunction' })
+const plainNumber = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 })
+
+/** 'Qual moeda de uber (20) e táxi (30,5)? Reais, euros, dólares…' naming the items without a currency. */
+export function currencyQuestion(items: { description: string; amount: number | null }[]) {
+  const list = listFormat.format(
+    items.map((item) => `${item.description} (${plainNumber.format(item.amount ?? 0)})`),
+  )
+  return `Qual moeda de ${list}? Reais, euros, dólares…`
+}
 
 /** 'Apagar almoço (R$ 15,00)? Responda sim ou não.' with the BRL amount, or the original one for foreign expenses; several expenses are listed in one question. */
 export function deleteQuestion(

@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { ExpenseChanges, NewExpense, StoredExpense } from '../db/expenses.ts'
 import type { NewPendingRequest, PendingRequest } from '../db/pending-requests.ts'
-import { CURRENCY_QUESTION } from '../expenses/replies.ts'
 import { type Classification, SENDER_PAID } from '../llm/classify.ts'
 import type { TelegramMessage } from '../telegram/update.ts'
 import { createHandleMessage } from './handle-message.ts'
@@ -99,7 +98,9 @@ describe('expense paid by the other user', () => {
       items: [{ ...dinner, currency: null, paidBy: 'Eduarda Souza' }],
     })
     await asked.handle({ user: emilio, message: message('a Duda pagou o jantar, 60', 42) })
-    expect(asked.sendMessage.mock.calls[0]?.[0].text).toBe(CURRENCY_QUESTION)
+    expect(asked.sendMessage.mock.calls[0]?.[0].text).toBe(
+      'Qual moeda de jantar (60)? Reais, euros, dólares…',
+    )
     expect(asked.createPendingRequest.mock.calls[0]?.[0].userId).toBe(emilio.id)
 
     const pending = {
