@@ -30,7 +30,12 @@ export const editChangesSchema = z.object({
   // The bot subtracts it from the target expense, which the model may not know yet.
   refundAmount: z.number().positive().max(999_999_999.99).multipleOf(0.01).nullish(),
   correctedBrlAmount: z.number().positive().max(999_999_999.99).multipleOf(0.01).nullish(),
+  // A Group members name, or SENDER_PAID; the bot only trusts a name it finds among the users.
+  paidBy: z.string().trim().min(1).nullish(),
 })
+
+/** The `paidBy` of an edit that says the sender paid, since the model is not told the sender's name. */
+export const SENDER_PAID = 'me'
 
 const classificationSchema = z
   .object({
@@ -149,6 +154,7 @@ changes is null unless the intent is EDIT_EXPENSE. Then it holds only the fields
 - refundAmount: the amount given back in a partial refund ('got 10 back'), in the expense's currency.
 - currency, category, description, date, usageStart, usageEnd: as for items.
 - correctedBrlAmount: the amount in reais actually charged, when the message gives it for an expense in another currency ('actually it was 132 reais' replying to a EUR expense). Then leave currency out, and leave amount out unless the message also gives a new amount in the expense's own currency ('it was 20 euros, 110 reais on the card').
+- paidBy: only when the message corrects who paid. The payer's name as for items ('Duda paid that one'), or '${SENDER_PAID}' when the sender says they paid it ('I paid', 'eu paguei').
 
 target is null unless the intent is EDIT_EXPENSE or DELETE_EXPENSE and Recent expenses are listed. Then:
 - expenseId: the id of the one listed expense the message refers to, or null when none or several could fit.

@@ -2,9 +2,9 @@ import type { ExpenseChanges, StoredExpense } from '../db/expenses.ts'
 import type { Conversion } from '../fx/convert.ts'
 import { rateDay } from '../fx/convert.ts'
 import { applyBrlCorrection } from '../fx/effective-rate.ts'
-import type { Classification } from '../llm/classify.ts'
+import { type Classification, SENDER_PAID } from '../llm/classify.ts'
 import { localDay, monthOf } from '../time/timezone.ts'
-import { type ExpenseItem, statedUsage } from './add-expenses.ts'
+import { type ExpenseItem, findPayer, statedUsage } from './add-expenses.ts'
 
 export type EditChanges = NonNullable<Classification['changes']>
 
@@ -18,8 +18,23 @@ type EditedFields = Required<
     | 'purchasedAt'
     | 'usageStart'
     | 'usageEnd'
+    | 'userId'
   >
 >
+
+/**
+ * The user an edit's `paidBy` names: the sender for SENDER_PAID, else the one user `findPayer` matches.
+ * Undefined, which keeps the stored payer, when the edit names nobody or no single user.
+ */
+export function payerOf(
+  users: { id: number; name: string }[],
+  paidBy: string | null | undefined,
+  senderId: number,
+) {
+  if (!paidBy) return undefined
+  if (paidBy === SENDER_PAID) return senderId
+  return findPayer(users, paidBy)?.id
+}
 
 /** Whether the expense's usage starts in a month before the current local one; such expenses are locked. */
 export function isClosedMonth(
@@ -32,12 +47,14 @@ export function isClosedMonth(
 
 /**
  * The expense's fields once the changes apply. A new date moves a single-day usage that was the old
- * purchase day; a stated usage period replaces the old one unless it is invalid.
+ * purchase day; a stated usage period replaces the old one unless it is invalid. `payerId` is the user
+ * the edit says paid; without it the expense keeps its payer.
  */
 export function editedFields(
   expense: StoredExpense,
   changes: EditChanges,
   timezone: string,
+  payerId?: number,
 ): EditedFields {
   const purchasedAt = changes.date ? new Date(`${changes.date}T12:00:00Z`) : expense.purchasedAt
   // ponytail: a stated date is stored at noon UTC, so in zones at UTC+12 or later the old purchase day reads one day late and the usage stays put.
@@ -72,6 +89,7 @@ export function editedFields(
     description: changes.description ?? expense.description,
     purchasedAt,
     ...usage,
+    userId: payerId ?? expense.userId,
   }
 }
 
@@ -140,6 +158,8 @@ export function changesFromItem(
     currency: item.currency,
     category: item.category,
     description: item.description,
+    // An item naming no payer was paid by its sender, as when it was added.
+    paidBy: item.paidBy ?? SENDER_PAID,
     // The stored purchase moment stays unless the item names another day.
     date: item.date !== localDay(expense.purchasedAt, timezone) ? item.date : null,
     ...statedUsage(item),
@@ -155,6 +175,7 @@ export function isUnchanged(expense: StoredExpense, fields: EditedFields) {
     fields.description === expense.description &&
     fields.purchasedAt.getTime() === expense.purchasedAt.getTime() &&
     fields.usageStart === expense.usageStart &&
-    fields.usageEnd === expense.usageEnd
+    fields.usageEnd === expense.usageEnd &&
+    fields.userId === expense.userId
   )
 }

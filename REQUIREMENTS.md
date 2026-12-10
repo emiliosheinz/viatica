@@ -64,6 +64,7 @@ Each message is classified into a typed action (intent): ADD_EXPENSE, EDIT_EXPEN
  
 - If the user replies to the bot's confirmation (e.g., "actually it was 20"), edit exactly that record.
 - If the user edits the original message in Telegram (edited_message event), the linked expense is updated with the new data.
+- An edit can also change who paid ("a Duda que pagou", "eu paguei"): the expense moves to that user, named the same way as in FR2. An edited original message that no longer names another payer moves it back to the sender.
 - If it's neither a reply nor an edit, the LLM receives the author's latest expenses (with IDs) and picks which one to change.
 - When there's ambiguity, the bot confirms which record it will change before applying it.
 - Partial refund (e.g., a cancelled flight with part of the amount returned): edit the expense to the net amount. Full refund: delete the expense (FR4).

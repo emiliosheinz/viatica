@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { NewExpense, StoredExpense } from '../db/expenses.ts'
+import type { ExpenseChanges, NewExpense, StoredExpense } from '../db/expenses.ts'
 import type { NewPendingRequest, PendingRequest } from '../db/pending-requests.ts'
 import { CURRENCY_QUESTION } from '../expenses/replies.ts'
-import type { Classification } from '../llm/classify.ts'
+import { type Classification, SENDER_PAID } from '../llm/classify.ts'
 import type { TelegramMessage } from '../telegram/update.ts'
 import { createHandleMessage } from './handle-message.ts'
 
@@ -196,5 +196,111 @@ describe('editing an expense paid by the other user', () => {
     expect(s.sendMessage.mock.calls[0]?.[0].text).toBe(
       'Atualizado: R$ 70,00 · alimentação · jantar · pago por Eduarda Souza',
     )
+  })
+})
+
+describe('correcting who paid', () => {
+  function setupPayerEdit(classification: Classification, userId: number) {
+    const updates: { id: number; changes: ExpenseChanges }[] = []
+    const stored = {
+      id: 7,
+      userId,
+      originalAmount: '60.00',
+      originalCurrency: 'BRL',
+      baseAmount: '60.00',
+      exchangeRate: '1',
+      conversionStatus: 'converted',
+      category: 'food',
+      description: 'jantar',
+      purchasedAt: new Date('2026-12-09T21:00:00Z'),
+      usageStart: '2026-12-09',
+      usageEnd: '2026-12-09',
+      telegramUserMessageId: 41,
+      telegramBotMessageId: 500,
+      itemIndex: 0,
+      deletedAt: null,
+      createdAt: new Date('2026-12-09T21:00:00Z'),
+      updatedAt: new Date('2026-12-09T21:00:00Z'),
+    } satisfies StoredExpense
+    const sendMessage = vi.fn(
+      async (_input: { chatId: number; text: string; replyToMessageId?: number }) => ({
+        messageId: 777,
+      }),
+    )
+    const handle = createHandleMessage({
+      classify: async () => classification,
+      listUsers: async () => [emilio, eduarda],
+      getTimezone: async () => 'America/Sao_Paulo',
+      setTimezone: vi.fn(),
+      setBudget: vi.fn(),
+      convert: async (amount) => ({ status: 'converted', baseAmount: amount, rate: 1 }),
+      insertExpenses: async () => {},
+      findExpensesByMessage: async (id) => (id === stored.telegramUserMessageId ? [stored] : []),
+      findExpensesByBotMessage: async () => [stored],
+      updateExpense: async (id, changes) => {
+        updates.push({ id, changes })
+        return { ...stored, ...changes }
+      },
+      setBotMessageId: async () => {},
+      sendMessage,
+      createPendingRequest: vi.fn(),
+      findPendingRequest: async () => undefined,
+      deletePendingRequest: async () => {},
+      now: () => sentAt,
+    })
+    return { handle, updates, sendMessage }
+  }
+
+  it('moves the expense to the user a reply names', async () => {
+    const s = setupPayerEdit(
+      { intent: 'EDIT_EXPENSE', items: [], changes: { paidBy: 'Eduarda Souza' } },
+      emilio.id,
+    )
+
+    await s.handle({ user: emilio, message: message('foi a Duda que pagou', 43, 500) })
+
+    expect(s.updates[0]?.changes.userId).toBe(eduarda.id)
+    expect(s.sendMessage.mock.calls[0]?.[0].text).toBe(
+      'Atualizado: R$ 60,00 · alimentação · jantar · pago por Eduarda Souza',
+    )
+  })
+
+  it('moves the expense to the sender who says they paid', async () => {
+    const s = setupPayerEdit(
+      { intent: 'EDIT_EXPENSE', items: [], changes: { paidBy: SENDER_PAID } },
+      eduarda.id,
+    )
+
+    await s.handle({ user: emilio, message: message('eu que paguei', 43, 500) })
+
+    expect(s.updates[0]?.changes.userId).toBe(emilio.id)
+    expect(s.sendMessage.mock.calls[0]?.[0].text).toBe(
+      'Atualizado: R$ 60,00 · alimentação · jantar',
+    )
+  })
+
+  it('moves the expense when the original message is edited to name another payer', async () => {
+    const s = setupPayerEdit(
+      { intent: 'ADD_EXPENSE', items: [{ ...dinner, paidBy: 'Eduarda Souza' }] },
+      emilio.id,
+    )
+
+    await s.handle({
+      user: emilio,
+      message: { ...message('a Duda pagou o jantar, 60 reais', 41), kind: 'edited' },
+    })
+
+    expect(s.updates[0]?.changes.userId).toBe(eduarda.id)
+  })
+
+  it('moves the expense back to the sender when the edit drops the payer', async () => {
+    const s = setupPayerEdit({ intent: 'ADD_EXPENSE', items: [dinner] }, eduarda.id)
+
+    await s.handle({
+      user: emilio,
+      message: { ...message('jantar, 60 reais', 41), kind: 'edited' },
+    })
+
+    expect(s.updates[0]?.changes.userId).toBe(emilio.id)
   })
 })

@@ -17,6 +17,7 @@ import {
   editedFields,
   isClosedMonth,
   isUnchanged,
+  payerOf,
 } from '../expenses/edit.ts'
 import {
   parseCurrencyReply,
@@ -438,7 +439,9 @@ async function editExpense(
   // sent at the start of its second.
   // ponytail: a reply sent within the same second the row was last written is taken as applied; a column naming the last edit's message if that ever happens.
   if (expense.updatedAt <= message.sentAt) {
-    const fields = editedFields(expense, changes, timezone)
+    const users = changes.paidBy && deps.listUsers ? await deps.listUsers() : []
+    const payerId = payerOf(users, changes.paidBy, userId)
+    const fields = editedFields(expense, changes, timezone, payerId)
     const now = deps.now()
     if (isClosedMonth(expense, now, timezone) || isClosedMonth(fields, now, timezone)) {
       await reply(EXPENSE_MONTH_CLOSED)
@@ -559,13 +562,15 @@ async function applyEditedMessage(deps: ClockedDeps, message: TelegramMessage, u
     return
   }
 
+  const users = deps.listUsers && items.some((item) => item.paidBy) ? await deps.listUsers() : []
   const edits = live
     .map((expense) => {
       const changes = changesFromItem(expense, items[expense.itemIndex] as ExpenseItem, timezone)
       // The classifier rewords descriptions and may pick another category on every run, so only
       // the simple parser's deterministic reading may change them.
       if (byClassifier) Object.assign(changes, { category: null, description: null })
-      return { expense, fields: editedFields(expense, changes, timezone) }
+      const payerId = payerOf(users, changes.paidBy, userId)
+      return { expense, fields: editedFields(expense, changes, timezone, payerId) }
     })
     .filter(({ expense, fields }) => !isUnchanged(expense, fields))
   if (edits.length === 0) return
