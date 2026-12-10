@@ -3,7 +3,7 @@ import type { Conversion } from '../fx/convert.ts'
 import { rateDay } from '../fx/convert.ts'
 import type { Classification } from '../llm/classify.ts'
 import { localDay, monthOf } from '../time/timezone.ts'
-import { statedUsage } from './add-expenses.ts'
+import { type ExpenseItem, statedUsage } from './add-expenses.ts'
 
 export type EditChanges = NonNullable<Classification['changes']>
 
@@ -92,4 +92,34 @@ export async function applyExpenseEdit(
     exchangeRate: conversion.status === 'converted' ? String(conversion.rate) : null,
     conversionStatus: conversion.status,
   })
+}
+
+/** The changes that make the expense match a re-extracted item; a missing currency or period keeps the stored one. */
+export function changesFromItem(
+  expense: StoredExpense,
+  item: ExpenseItem,
+  timezone: string,
+): EditChanges {
+  return {
+    amount: item.amount,
+    currency: item.currency,
+    category: item.category,
+    description: item.description,
+    // The stored purchase moment stays unless the item names another day.
+    date: item.date !== localDay(expense.purchasedAt, timezone) ? item.date : null,
+    ...statedUsage(item),
+  }
+}
+
+/** Whether the edited fields equal what the expense already stores. */
+export function isUnchanged(expense: StoredExpense, fields: EditedFields) {
+  return (
+    fields.originalAmount === expense.originalAmount &&
+    fields.originalCurrency === expense.originalCurrency &&
+    fields.category === expense.category &&
+    fields.description === expense.description &&
+    fields.purchasedAt.getTime() === expense.purchasedAt.getTime() &&
+    fields.usageStart === expense.usageStart &&
+    fields.usageEnd === expense.usageEnd
+  )
 }

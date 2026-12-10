@@ -55,4 +55,7 @@ export function buildConfirmation(rows: ReplyRow[], verb = 'Registrado'): string
 
 export const EXPENSE_MONTH_CLOSED = 'Esse gasto é de um mês já fechado e não pode ser alterado.'
 
+export const EDIT_NOT_APPLIED =
+  'Não consegui aplicar essa edição. Responda à confirmação do gasto com a correção ou envie uma nova mensagem.'
+
 export const WHICH_EXPENSE = 'Essa confirmação tem mais de um gasto. Qual deles?'
