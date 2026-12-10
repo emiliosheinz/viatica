@@ -223,7 +223,7 @@ describe('editing the original message', () => {
 
     expect(updates).toEqual([])
     expect(sendMessage.mock.calls[0]?.[0].text).toBe(
-      'Não consegui aplicar essa edição. Responda à confirmação do gasto com a correção ou envie uma nova mensagem.',
+      'Essa mensagem registrou 1 gasto e agora tem 2. Não sei qual mudou: para apagar um, escreva apaga o <gasto>; para corrigir, responda à confirmação dele.',
     )
   })
 
@@ -259,13 +259,15 @@ describe('editing the original message', () => {
     ])
   })
 
-  it('suggests a reply-edit when the text is no longer an expense', async () => {
+  it('asks to delete the expense when the text is no longer an expense', async () => {
     const { post, sendMessage, updates } = setup({ classification: { intent: 'NONE', items: [] } })
 
     await post(editedMessage('deixa pra lá'))
 
     expect(updates).toEqual([])
-    expect(sendMessage.mock.calls[0]?.[0].text).toMatch(/^Não consegui aplicar essa edição/)
+    expect(sendMessage.mock.calls[0]?.[0].text).toBe(
+      'A mensagem não tem mais um gasto. Apagar almoço (R$ 15,00)? Responda sim ou não.',
+    )
   })
 
   it('does nothing when the classifier fails', async () => {

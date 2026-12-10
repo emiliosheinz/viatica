@@ -44,10 +44,12 @@ import {
   deletedLine,
   deleteQuestion,
   EDIT_NOT_APPLIED,
+  EDITED_NO_EXPENSE,
   EXPENSE_DELETED,
   EXPENSE_KEPT,
   EXPENSE_MONTH_CLOSED,
   EXPENSE_NOT_FOUND,
+  editCountChanged,
   HELP,
   latestExpensesReply,
   NEW_EXPENSE_MONTH_CLOSED,
@@ -669,7 +671,7 @@ async function askDelete(
     userId,
     message,
     type: 'confirm_delete',
-    text: deleteQuestion(expense),
+    text: deleteQuestion([expense]),
     payload: { expenseIds: [expense.id] } satisfies z.infer<typeof deletePayloadSchema>,
   })
 }
@@ -732,8 +734,8 @@ async function answerDeleteQuestion(
 /**
  * Re-extracts an edited message and updates the live expenses it created to match, then confirms the
  * changed ones in a reply to it. Does nothing when it created none or nothing changed. Refuses when a
- * changed expense is in a closed month, and suggests a reply-edit when the text no longer reads as the
- * same number of expenses.
+ * changed expense is in a closed month. When the text no longer reads as any expense, asks to delete the
+ * live ones; when it reads as another number of them, explains that and suggests a reply-edit.
  */
 async function applyEditedMessage(deps: ClockedDeps, message: TelegramMessage, userId: number) {
   const { updateExpense } = deps
@@ -754,9 +756,25 @@ async function applyEditedMessage(deps: ClockedDeps, message: TelegramMessage, u
   const timezone = await deps.getTimezone()
   const extracted = await extractItems(deps, message, timezone)
   if (!extracted) return
-  const { items, byClassifier } = extracted
+  const { items, byClassifier, noExpense } = extracted
+  if (noExpense) {
+    if (live.some((row) => isClosedMonth(row, deps.now(), timezone))) {
+      await reply(EXPENSE_MONTH_CLOSED)
+      return
+    }
+    await ask(deps, {
+      userId,
+      message,
+      type: 'confirm_delete',
+      text: `${EDITED_NO_EXPENSE} ${deleteQuestion(live)}`,
+      payload: { expenseIds: live.map((row) => row.id) } satisfies z.infer<
+        typeof deletePayloadSchema
+      >,
+    })
+    return
+  }
   if (items.length !== rows.length) {
-    await reply(EDIT_NOT_APPLIED)
+    await reply(items.length === 0 ? EDIT_NOT_APPLIED : editCountChanged(rows.length, items.length))
     return
   }
 
@@ -825,14 +843,14 @@ async function answerEditedQuestion(deps: ClockedDeps, message: TelegramMessage,
   }
 }
 
-/** The expense items of a message, by the simple parser or else the classifier, dated by its original send time; undefined when the classifier fails. */
+/** The expense items of a message, by the simple parser or else the classifier, dated by its original send time; undefined when the classifier fails. `noExpense` is set when the text reads as no expense at all, as opposed to items lacking an amount. */
 async function extractItems(
   deps: ClockedDeps,
   message: TelegramMessage,
   timezone: string,
-): Promise<{ items: ExpenseItem[]; byClassifier: boolean } | undefined> {
+): Promise<{ items: ExpenseItem[]; byClassifier: boolean; noExpense: boolean } | undefined> {
   const simple = parseSimple(message.text)
-  if (simple) return { items: [{ ...simple, date: null }], byClassifier: false }
+  if (simple) return { items: [{ ...simple, date: null }], byClassifier: false, noExpense: false }
   const classification = await classifyOrLog(deps, {
     text: message.text,
     timezone,
@@ -842,7 +860,8 @@ async function extractItems(
   // An item without an amount cannot be applied, so it reads as a different set of expenses.
   const items =
     classification.intent === 'ADD_EXPENSE' ? (withAmounts(classification.items) ?? []) : []
-  return { items, byClassifier: true }
+  const noExpense = classification.intent !== 'ADD_EXPENSE' || classification.items.length === 0
+  return { items, byClassifier: true, noExpense }
 }
 
 /** The kind of question a reply answers, judged by its text alone; the day only decides parseability. */

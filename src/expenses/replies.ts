@@ -118,12 +118,18 @@ export function amountLabel(row: Pick<ReplyRow, 'originalAmount' | 'originalCurr
     : `${formatAmount(row.originalAmount)} ${row.originalCurrency}`
 }
 
-/** 'Apagar almoço (R$ 15,00)? Responda sim ou não.' with the BRL amount, or the original one for foreign expenses. */
+const listFormat = new Intl.ListFormat('pt-BR', { type: 'conjunction' })
+
+/** 'Apagar almoço (R$ 15,00)? Responda sim ou não.' with the BRL amount, or the original one for foreign expenses; several expenses are listed in one question. */
 export function deleteQuestion(
-  row: Pick<ReplyRow, 'originalAmount' | 'originalCurrency' | 'description'>,
+  rows: Pick<ReplyRow, 'originalAmount' | 'originalCurrency' | 'description'>[],
 ) {
-  return `Apagar ${row.description} (${amountLabel(row)})? Responda sim ou não.`
+  const list = listFormat.format(rows.map((row) => `${row.description} (${amountLabel(row)})`))
+  return `Apagar ${list}? Responda sim ou não.`
 }
+
+/** Prefix of the delete question asked when an edited message no longer reads as an expense. */
+export const EDITED_NO_EXPENSE = 'A mensagem não tem mais um gasto.'
 
 export const DELETE_ANSWER_UNCLEAR = 'Responda sim ou não.'
 
@@ -145,3 +151,9 @@ export const EXPENSE_NOT_FOUND = 'Não encontrei esse gasto entre os seus últim
 
 export const EDIT_NOT_APPLIED =
   'Não consegui aplicar essa edição. Responda à confirmação do gasto com a correção ou envie uma nova mensagem.'
+
+const expenseCount = (n: number) => `${n} ${n === 1 ? 'gasto' : 'gastos'}`
+
+/** Explains that an edited message now reads as another number of expenses than it registered. */
+export const editCountChanged = (registered: number, now: number) =>
+  `Essa mensagem registrou ${expenseCount(registered)} e agora tem ${now}. Não sei qual mudou: para apagar um, escreva apaga o <gasto>; para corrigir, responda à confirmação dele.`

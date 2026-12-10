@@ -64,6 +64,7 @@ Each message is classified into a typed action (intent): ADD_EXPENSE, EDIT_EXPEN
  
 - If the user replies to the bot's confirmation (e.g., "actually it was 20"), edit exactly that record.
 - If the user edits the original message in Telegram (edited_message event), the linked expense is updated with the new data.
+- If the edited original message no longer reads as an expense, the bot asks to delete its live expenses (FR4 confirmation); if it reads as a different number of expenses, nothing changes and the bot explains the counts and suggests deleting or replying to a confirmation.
 - Editing the message a currency or dates question was asked about, while the question is open, answers it: the edited text is handled as a new message.
 - An edit can also change who paid ("a Duda que pagou", "eu paguei"): the expense moves to that user, named the same way as in FR2. An edited original message that no longer names another payer moves it back to the sender.
 - If it's neither a reply nor an edit, the LLM receives the author's expenses from the last 31 days, newest first, up to 100 (with IDs) and picks which one to change.
