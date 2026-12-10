@@ -203,6 +203,31 @@ describe('classify usage periods', () => {
     ).resolves.toEqual(staying('2027-02-14', '2027-03-14'))
   })
 
+  it('moves the period when the amount looks like a year', async () => {
+    const { classify } = createClassifier({
+      primary: answering(staying('2026-02-14', '2026-03-14')),
+      fallback: answering(help),
+    })
+
+    await expect(
+      classify({ ...input, text: 'um airbnb de 2000 reais de 14/02 a 14/03' }),
+    ).resolves.toEqual(staying('2027-02-14', '2027-03-14'))
+  })
+
+  it('moves a period without an end, leaving the end out', async () => {
+    const edit: Classification = {
+      intent: 'EDIT_EXPENSE',
+      items: [],
+      changes: { usageStart: '2026-02-14' },
+    }
+    const { classify } = createClassifier({ primary: answering(edit), fallback: answering(help) })
+
+    await expect(classify({ ...input, text: 'o voo era 14/02' })).resolves.toEqual({
+      ...edit,
+      changes: { usageStart: '2027-02-14' },
+    })
+  })
+
   it('moves a yearless edit period in a closed month to the next year', async () => {
     const edit: Classification = {
       intent: 'EDIT_EXPENSE',

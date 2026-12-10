@@ -253,9 +253,17 @@ export function createClassifier({
   }
 }
 
-// 'dd/mm/yy(yy)', 'de 2026', 'in 2026', or words like 'ano passado' and 'next year'. A bare number is
-// left out, since amounts like 2500 look like years.
-const STATED_YEAR = /\d\/\d{1,2}\/\d{2}(?:\d{2})?\b|\b(?:de|em|of|in) 20\d{2}\b|\bano\b|\byear\b/i
+/**
+ * Whether the text writes the year of `day` ('2026', '14/02/26') or says 'ano passado'/'last year'.
+ * ponytail: an amount equal to that year ('2026 reais') also counts; any other amount does not.
+ */
+function statesYear(text: string, day: string) {
+  const year = day.slice(0, 4)
+  return new RegExp(
+    String.raw`(?<!\d)${year}(?!\d)|\d/\d{1,2}/${year.slice(2)}(?!\d)|\bano passado\b|\blast year\b`,
+    'i',
+  ).test(text)
+}
 
 /**
  * Models often put a yearless period in Today's year even when that lands in a closed month ('14/02 a
@@ -263,18 +271,18 @@ const STATED_YEAR = /\d\/\d{1,2}\/\d{2}(?:\d{2})?\b|\b(?:de|em|of|in) 20\d{2}\b|
  * Today, so a stay booked ahead is saved and a late log of last month is still refused as closed.
  */
 function withUpcomingPeriods(output: Classification, { text, now, timezone }: ClassifyInput) {
-  if (STATED_YEAR.test(text)) return output
   const today = localDay(now, timezone)
   const upcoming = <T extends { usageStart?: string | null; usageEnd?: string | null }>(
     period: T,
   ): T => {
     const { usageStart, usageEnd } = period
     if (!usageStart || monthOf(usageStart) >= monthOf(today)) return period
+    if (statesYear(text, usageStart)) return period
     const start = nextYear(usageStart)
-    const end = usageEnd ? nextYear(usageEnd) : usageEnd
-    if (!start || end === undefined) return period
+    const end = usageEnd ? nextYear(usageEnd) : undefined
+    if (!start || (usageEnd && !end)) return period
     if (dayDistance(start, today) >= dayDistance(usageStart, today)) return period
-    return { ...period, usageStart: start, usageEnd: end }
+    return { ...period, usageStart: start, ...(end ? { usageEnd: end } : {}) }
   }
   return {
     ...output,
