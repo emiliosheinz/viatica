@@ -49,9 +49,10 @@ export function editedFields(
     usage = { usageStart: changes.date, usageEnd: changes.date }
   }
   if (changes.usageStart || changes.usageEnd) {
-    const usageStart = changes.usageStart ?? expense.usageStart
-    const singleDay = changes.usageStart && expense.usageStart === expense.usageEnd
-    const usageEnd = changes.usageEnd ?? (singleDay ? usageStart : expense.usageEnd)
+    // Stated days complete the period as the new date left it, not as it was stored.
+    const usageStart = changes.usageStart ?? usage.usageStart
+    const singleDay = changes.usageStart && usage.usageStart === usage.usageEnd
+    const usageEnd = changes.usageEnd ?? (singleDay ? usageStart : usage.usageEnd)
     usage = statedUsage({ usageStart, usageEnd }) ?? usage
   }
   // Reais charged for a foreign-currency expense correct its rate, never its currency.
