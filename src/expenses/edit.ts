@@ -54,7 +54,11 @@ export function editedFields(
     const usageEnd = changes.usageEnd ?? (singleDay ? usageStart : expense.usageEnd)
     usage = statedUsage({ usageStart, usageEnd }) ?? usage
   }
-  const currency = changes.currency ?? expense.originalCurrency
+  // Reais charged for a foreign-currency expense correct its rate, never its currency.
+  const correctsRate = changes.correctedBrlAmount != null && expense.originalCurrency !== 'BRL'
+  const currency =
+    (correctsRate && changes.currency === 'BRL' ? null : changes.currency) ??
+    expense.originalCurrency
   // Reais charged for a BRL expense are simply its new amount.
   const amount = changes.amount ?? (currency === 'BRL' ? changes.correctedBrlAmount : null)
   return {

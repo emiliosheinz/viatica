@@ -198,4 +198,35 @@ describe('correcting an expense in reais', () => {
 
     expect(updates[0]?.changes).toMatchObject({ originalAmount: '18.00', baseAmount: '18.00' })
   })
+
+  it('keeps the original currency when the model also reports BRL', async () => {
+    const { post, updates } = setup({
+      linked: [eur],
+      classification: edit({ correctedBrlAmount: 132, currency: 'BRL' }),
+    })
+
+    await post(reply('na verdade foi 132 reais'))
+
+    expect(updates[0]?.changes).toMatchObject({
+      originalAmount: '25.00',
+      originalCurrency: 'EUR',
+      baseAmount: '132.00',
+      exchangeRate: '5.28000000',
+    })
+  })
+
+  it('takes the rate from the reais charged for a new amount', async () => {
+    const { post, updates } = setup({
+      linked: [eur],
+      classification: edit({ amount: 20, correctedBrlAmount: 110 }),
+    })
+
+    await post(reply('foram 20 euros, 110 reais no cartão'))
+
+    expect(updates[0]?.changes).toMatchObject({
+      originalAmount: '20.00',
+      baseAmount: '110.00',
+      exchangeRate: '5.50000000',
+    })
+  })
 })
