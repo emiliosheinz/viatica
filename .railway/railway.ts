@@ -16,6 +16,8 @@ export default defineRailway(() => {
       TELEGRAM_WEBHOOK_SECRET: preserve(),
       ANTHROPIC_API_KEY: preserve(),
       GOOGLE_GENERATIVE_AI_API_KEY: preserve(),
+      MCP_TOKEN: preserve(),
+      MCP_DATABASE_URL: preserve(),
     },
   })
 
