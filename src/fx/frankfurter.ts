@@ -17,15 +17,16 @@ export type Rate = { date: string; currency: string; rateToBrl: number }
 /**
  * Rates for every currency Frankfurter quotes against BRL, on the given day or the latest one.
  * Frankfurter quotes BRL -> currency; the result is inverted to BRL per unit of the currency.
- * Throws on a network error, a non-2xx status, a timeout or an unexpected body.
+ * Throws on a network error, a non-2xx status, a timeout or an unexpected body. The default
+ * timeout keeps a slow Frankfurter from pushing expense logging past its 10 s budget.
  */
 export async function fetchRates(
   date: 'latest' | string,
   fetchFn = globalThis.fetch,
+  timeoutMs = 3000,
 ): Promise<Rate[]> {
   const url = date === 'latest' ? RATES_URL : `${RATES_URL}&date=${date}`
-  // Keeps a slow Frankfurter from pushing expense logging past its 10 s budget.
-  const response = await fetchFn(url, { signal: AbortSignal.timeout(3000) })
+  const response = await fetchFn(url, { signal: AbortSignal.timeout(timeoutMs) })
   if (!response.ok) throw new Error(`Frankfurter rates request failed (HTTP ${response.status})`)
 
   const rows = ratesSchema.parse(await response.json())
