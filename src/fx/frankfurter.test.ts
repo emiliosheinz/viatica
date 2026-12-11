@@ -70,6 +70,34 @@ describe('fetchRates', () => {
     await expect(fetchRates('latest', fakeFrankfurter(200, body).fetch)).rejects.toThrow()
   })
 
+  describe('with a timeout', () => {
+    const body = JSON.stringify([{ date: '2026-12-11', base: 'BRL', quote: 'EUR', rate: 0.16 }])
+
+    // Answers after delayMs unless the request is aborted first, like a slow Frankfurter.
+    function slowFrankfurter(delayMs: number) {
+      return ((_url: string | URL | Request, init?: RequestInit) =>
+        new Promise((resolve, reject) => {
+          const timer = setTimeout(() => resolve(new Response(body)), delayMs)
+          init?.signal?.addEventListener('abort', () => {
+            clearTimeout(timer)
+            reject(init.signal?.reason)
+          })
+        })) as typeof globalThis.fetch
+    }
+
+    it('waits for a response that arrives within it', async () => {
+      await expect(fetchRates('latest', slowFrankfurter(50), 500)).resolves.toEqual([
+        { date: '2026-12-11', currency: 'EUR', rateToBrl: 6.25 },
+      ])
+    })
+
+    it('rejects with a TimeoutError when the response is slower than it', async () => {
+      await expect(fetchRates('latest', slowFrankfurter(500), 20)).rejects.toMatchObject({
+        name: 'TimeoutError',
+      })
+    })
+  })
+
   it('rejects a non-2xx response naming the status', async () => {
     await expect(fetchRates('latest', fakeFrankfurter(503, '[]').fetch)).rejects.toThrow('HTTP 503')
   })
