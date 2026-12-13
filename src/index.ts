@@ -6,7 +6,7 @@ import { createHandleMessage } from './bot/handle-message.ts'
 import { budgetNotes } from './budget/alerts.ts'
 import { confirmationBalance, getBalance, getMonthBalance } from './budget/daily-limit.ts'
 import { claimBudgetAlert } from './db/budget-alerts.ts'
-import { findNextBudget, getBudgetForMonth, setBudget } from './db/budgets.ts'
+import { findNextBudget, getBudgetForMonth, listBudgets, setBudget } from './db/budgets.ts'
 import { createDb } from './db/client.ts'
 import { findRate, saveRates } from './db/exchange-rates.ts'
 import {
@@ -38,6 +38,7 @@ import { getMonthSummary } from './expenses/summary.ts'
 import { convertToBrl } from './fx/convert.ts'
 import { fetchRates } from './fx/frankfurter.ts'
 import { createClassifier } from './llm/classify.ts'
+import { createMcp } from './mcp/server.ts'
 import { createTelegramClient } from './telegram/client.ts'
 
 const PRIMARY_MODEL = 'claude-haiku-5-5'
@@ -122,6 +123,22 @@ const handleMessage = createHandleMessage({
       new Date(),
     ),
 })
+// The MCP tools read through the read-only role, so nothing they run can write.
+const readonlyDatabase = env.MCP_DATABASE_URL ? createDb(env.MCP_DATABASE_URL) : undefined
+const mcpServer =
+  readonlyDatabase &&
+  createMcp({
+    now: () => new Date(),
+    getTimezone: () => getTimezone(readonlyDatabase.db),
+    listUsers: () => listUsers(readonlyDatabase.db),
+    listBudgets: () => listBudgets(readonlyDatabase.db),
+    getBudgetForMonth: (monthStart) => getBudgetForMonth(readonlyDatabase.db, monthStart),
+    findMonthExpenses: (start, end) => findMonthExpenses(readonlyDatabase.db, start, end),
+    findMonthExpensesWithAuthor: (start, end) =>
+      findMonthExpensesWithAuthor(readonlyDatabase.db, start, end),
+  })
+const mcp =
+  mcpServer && env.MCP_TOKEN ? { token: env.MCP_TOKEN, fetch: mcpServer.fetch } : undefined
 const app = createApp({
   pingDb: database.ping,
   webhookSecret: env.TELEGRAM_WEBHOOK_SECRET,
@@ -129,6 +146,7 @@ const app = createApp({
   claimUpdate: (updateId) => claimUpdate(database.db, updateId),
   releaseUpdate: (updateId) => releaseUpdate(database.db, updateId),
   handleMessage,
+  mcp,
 })
 
 const server = serve({ fetch: app.fetch, port: env.PORT }, ({ port }) => {
@@ -142,9 +160,10 @@ function shutdown() {
   shuttingDown = true
   // Railway sends SIGKILL after its own grace period; exit before that even if a request hangs.
   setTimeout(() => process.exit(1), 10_000).unref()
+  // Open MCP streams would keep server.close from calling back.
+  mcpServer?.close().catch((error) => console.error('shutdown: failed to close MCP', error))
   server.close(() => {
-    database
-      .close()
+    Promise.all([database.close(), readonlyDatabase?.close()])
       .catch((error) => console.error('shutdown: failed to close database', error))
       .finally(() => process.exit(0))
   })

@@ -24,7 +24,6 @@ The name comes from the Latin *viaticum*: the money and provisions a traveler ca
 - Splitting expenses between the two: each expense only records who paid.
 - Logging income (salary, refunds as income): expenses only.
 - Automatic summaries: on demand only. Data export (CSV) is also deferred.
-- An MCP server for AIs to access the data. When it comes, expose a few read-only tools (e.g., get_monthly_summary, get_expenses_by_category), never free-form SQL.
  
 ## Architecture
  
@@ -138,6 +137,12 @@ Expenses count in the period they are used, not on the purchase date. E.g., flig
 - The 80% alert also applies to future months and fires at the time of the advance purchase.
 - The purchase date is kept for a future cash-flow report (how much left the account each month).
  
+### FR12 — MCP server for reports
+
+- An MCP endpoint (`/mcp`, Streamable HTTP) lets Grok read the data to write reports. Read-only tools only, never free-form SQL: `get_monthly_summary` (a month's total, per person and per category, budget, committed and left), `list_expenses` (a month's expenses, optionally one category or one person), `get_budgets` (every budget set) and `get_today_balance` (today's limit, spent and left, and the month's balance).
+- Figures match the bot's: expenses count in the month they are used, months default to the group's current one, amounts are BRL numbers (1234.5 for R$ 1.234,50).
+- Requests need `Authorization: Bearer <MCP_TOKEN>`; anything else gets 401. The tools read through the read-only Postgres user (`MCP_DATABASE_URL`). With neither variable set the endpoint does not exist.
+
 ## Data model (initial)
  
 - **users:** id, telegram_user_id, name. Only the two users registered here can use the bot.
@@ -171,7 +176,7 @@ Expenses count in the period they are used, not on the purchase date. E.g., flig
 - Summaries on demand only.
 - Time zone configurable through the bot.
 - Access restricted to the two of them. Closed months are locked for editing.
-- MCP is deferred; v1 already creates a read-only Postgres user.
+- MCP: a few read-only tools over HTTP for Grok, reading through the read-only Postgres user (FR12).
  
 ## Next steps
  

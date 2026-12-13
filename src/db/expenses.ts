@@ -132,9 +132,15 @@ export async function findMonthExpensesWithAuthor(
 ) {
   return db
     .select({
+      id: expenses.id,
       userName: users.name,
       category: expenses.category,
+      description: expenses.description,
+      originalAmount: expenses.originalAmount,
+      originalCurrency: expenses.originalCurrency,
+      exchangeRate: expenses.exchangeRate,
       baseAmount: expenses.baseAmount,
+      purchasedAt: expenses.purchasedAt,
       usageStart: expenses.usageStart,
       usageEnd: expenses.usageEnd,
       conversionStatus: expenses.conversionStatus,

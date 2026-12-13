@@ -25,6 +25,9 @@ services:
       TELEGRAM_WEBHOOK_SECRET: dummy-webhook-secret
       ANTHROPIC_API_KEY: dummy-anthropic-key
       GOOGLE_GENERATIVE_AI_API_KEY: dummy-gemini-key
+      MCP_TOKEN: dummy-mcp-token-at-least-32-characters
+      # postgres.js sends `role` at connect time, so the superuser login acts as the read-only role.
+      MCP_DATABASE_URL: postgres://viatica:viatica@db:5432/viatica?role=viatica_readonly
     ports:
       - "3000:3000"
     volumes:
@@ -47,6 +50,9 @@ services:
       TELEGRAM_WEBHOOK_SECRET: dummy-webhook-secret
       ANTHROPIC_API_KEY: dummy-anthropic-key
       GOOGLE_GENERATIVE_AI_API_KEY: dummy-gemini-key
+      MCP_TOKEN: dummy-mcp-token-at-least-32-characters
+      # postgres.js sends `role` at connect time, so the superuser login acts as the read-only role.
+      MCP_DATABASE_URL: postgres://viatica:viatica@db:5432/viatica?role=viatica_readonly
     ports:
       - "3001:3000"
     command: sh -c 'node src/db/migrate.ts && exec node src/index.ts'

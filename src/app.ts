@@ -11,6 +11,8 @@ type Deps = {
   claimUpdate: (updateId: number) => Promise<boolean>
   releaseUpdate: (updateId: number) => Promise<void>
   handleMessage: (input: { user: User; message: TelegramMessage }) => Promise<void>
+  /** The MCP endpoint for Grok; /mcp is not served without it. */
+  mcp?: { token: string; fetch: (request: Request) => Promise<Response> }
 }
 
 export function createApp({
@@ -20,6 +22,7 @@ export function createApp({
   claimUpdate,
   releaseUpdate,
   handleMessage,
+  mcp,
 }: Deps) {
   const app = new Hono()
 
@@ -72,6 +75,14 @@ export function createApp({
       return c.body(null, 500)
     }
   })
+
+  if (mcp) {
+    app.all('/mcp', async (c) => {
+      const token = c.req.header('authorization')?.match(/^Bearer (.+)$/i)?.[1] ?? ''
+      if (!secretsMatch(token, mcp.token)) return c.body(null, 401)
+      return mcp.fetch(c.req.raw)
+    })
+  }
 
   return app
 }
