@@ -71,6 +71,7 @@ function setup({
     listUsers: async () => users,
     setSplit,
     getSplitForMonth,
+    findSplitByMessage: async () => first ?? null,
     getMonthSummary,
   })
   const send = (text: string, sender = EMILIO) =>
@@ -200,6 +201,32 @@ describe('setting the split', () => {
     const [first, second] = s.replies()
     expect(first).toBe('Divisão a partir de dezembro de 2026: Emilio 70%, Duda 30%.')
     expect(second).toBe(first)
+  })
+})
+
+describe('a redelivered split message', () => {
+  it.each([
+    [
+      'shares that no longer add up',
+      splitSet([
+        { person: 'me', percent: 70 },
+        { person: 'Duda', percent: 40 },
+      ]),
+    ],
+    ['a split without names', splitSet([{ person: null, percent: 70 }])],
+    ['another intent', { intent: 'WHO_PAYS', items: [] } as Classification],
+  ])('confirms the stored split when the model now reads %s', async (_, next) => {
+    const s = setup({ classification: splitSet([{ person: 'me', percent: 70 }]) })
+
+    await s.send('eu pago 70% e a Duda 30%')
+    s.reclassify(next)
+    await s.send('eu pago 70% e a Duda 30%')
+
+    expect(s.setSplit).toHaveBeenCalledOnce()
+    expect(s.replies()).toEqual([
+      'Divisão a partir de dezembro de 2026: Emilio 70%, Duda 30%.',
+      'Divisão a partir de dezembro de 2026: Emilio 70%, Duda 30%.',
+    ])
   })
 })
 

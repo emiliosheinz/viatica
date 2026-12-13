@@ -9,7 +9,7 @@ export type Share = { userId: number; percent: number }
 export type Split = { effectiveFrom: string; shares: Share[] }
 
 /** The split one message stored, or null when it stored none. */
-async function findSplitByMessage(db: Database['db'], telegramUserMessageId: number) {
+export async function findSplitByMessage(db: Database['db'], telegramUserMessageId: number) {
   const rows = await db
     .select({
       userId: splits.userId,

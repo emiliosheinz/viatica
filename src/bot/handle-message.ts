@@ -134,6 +134,8 @@ type Deps = AddExpensesDeps & {
   }) => Promise<Split>
   /** The split of the month starting on `monthStart` ('YYYY-MM-01'), null when none. Unwired, GET_SPLIT and WHO_PAYS are ignored. */
   getSplitForMonth?: (monthStart: string) => Promise<Split | null>
+  /** The split a message stored, null when none. Unwired, a redelivered split message is classified again. */
+  findSplitByMessage?: (telegramUserMessageId: number) => Promise<Split | null>
   createPendingRequest: (row: NewPendingRequest) => Promise<void>
   findPendingRequest: (
     query: Pick<PendingRequest, 'telegramBotMessageId' | 'userId' | 'type'> & { at: Date },
@@ -229,6 +231,18 @@ export function createHandleMessage({
           }
         }
       }
+      return
+    }
+
+    // A redelivered split message confirms what it stored, however the model would read it now.
+    const storedSplit = await deps.findSplitByMessage?.(message.messageId)
+    if (storedSplit) {
+      const users = deps.listUsers ? await deps.listUsers() : []
+      await deps.sendMessage({
+        chatId: message.chatId,
+        text: splitSetReply(users, storedSplit),
+        replyToMessageId: message.messageId,
+      })
       return
     }
 
