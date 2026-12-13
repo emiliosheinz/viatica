@@ -35,7 +35,7 @@ const monthBounds = (month: string) => ({
   monthEnd: `${month}-${String(daysInMonth(`${month}-01`)).padStart(2, '0')}`,
 })
 
-const pendingLine = (count: number) =>
+export const pendingLine = (count: number) =>
   count === 1 ? '1 gasto com conversão pendente' : `${count} gastos com conversão pendente`
 
 const reais = (cents: number) => `R$ ${formatAmount((cents / 100).toFixed(2))}`
