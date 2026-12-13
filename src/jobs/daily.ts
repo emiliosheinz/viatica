@@ -68,11 +68,13 @@ export async function convertPendingExpenses(deps: PendingDeps) {
 }
 
 if (import.meta.main) {
+  // Nobody waits on the cron, and Frankfurter has taken over 3 s to answer around its 17:00 UTC run.
+  const fetchCronRates = (date: string) => fetchRates(date, globalThis.fetch, 30_000)
   const env = parseDatabaseEnv(process.env)
   const database = createDb(env.DATABASE_URL)
   try {
     const { db } = database
-    await runDailyJob({ fetchRates, saveRates: (rows) => saveRates(db, rows) })
+    await runDailyJob({ fetchRates: fetchCronRates, saveRates: (rows) => saveRates(db, rows) })
     const converted = await convertPendingExpenses({
       findPending: () => findPendingExpenses(db),
       convert: (amount, currency, day) =>
@@ -80,7 +82,7 @@ if (import.meta.main) {
           {
             findRate: (rateCurrency, rateDayValue) => findRate(db, rateCurrency, rateDayValue),
             saveRates: (rows) => saveRates(db, rows),
-            fetchRates: (date) => fetchRates(date),
+            fetchRates: fetchCronRates,
           },
           amount,
           currency,
