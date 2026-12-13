@@ -38,7 +38,7 @@ const monthBounds = (month: string) => ({
 export const pendingLine = (count: number) =>
   count === 1 ? '1 gasto com conversão pendente' : `${count} gastos com conversão pendente`
 
-const reais = (cents: number) => `R$ ${formatAmount((cents / 100).toFixed(2))}`
+export const reais = (cents: number) => `R$ ${formatAmount((cents / 100).toFixed(2))}`
 
 /** Totals of `month` ('YYYY-MM'): each expense counts the share of its usage that falls in it. */
 export function summarize(rows: SummaryRow[], month: string): MonthSummary {

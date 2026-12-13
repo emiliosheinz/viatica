@@ -2,8 +2,7 @@ import { monthLabel } from '../budget/budgets.ts'
 import type { Share, Split } from '../db/splits.ts'
 import { SENDER_PAID } from '../llm/classify.ts'
 import { findPayer } from './add-expenses.ts'
-import { formatAmount } from './replies.ts'
-import { type MonthSummary, pendingLine } from './summary.ts'
+import { type MonthSummary, pendingLine, reais } from './summary.ts'
 
 type User = { id: number; name: string }
 
@@ -77,8 +76,6 @@ export const splitMissingReply = (other: string) =>
   `Ainda não há divisão definida. Envie, ex.: ${example(other)}.`
 
 const and = new Intl.ListFormat('pt-BR', { type: 'conjunction' })
-
-const reais = (cents: number) => `R$ ${formatAmount((cents / 100).toFixed(2))}`
 
 /**
  * Who pays next this month: the person furthest below their share of the month's total, or anyone

@@ -105,6 +105,10 @@ describe('resolveSplit', () => {
       ),
     ).toEqual({ error: 'who' })
     expect(resolveSplit(users, [], 1)).toEqual({ error: 'who' })
+    const namesakes = [...users, { id: 3, name: 'Duda Lima' }]
+    expect(resolveSplit(namesakes, [{ person: 'Duda', percent: 30 }], 1)).toEqual({
+      error: 'who',
+    })
   })
 })
 

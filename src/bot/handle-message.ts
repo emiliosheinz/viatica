@@ -379,7 +379,7 @@ async function handleNewMessage(
   if (
     (classification.intent === 'GET_SPLIT' || classification.intent === 'WHO_PAYS') &&
     deps.getSplitForMonth &&
-    deps.getMonthSummary
+    (classification.intent === 'GET_SPLIT' || deps.getMonthSummary)
   ) {
     await answerSplit(deps, {
       userId,
@@ -635,7 +635,7 @@ async function answerSplit(
     timezone: string
     whoPays: boolean
     getSplitForMonth: NonNullable<Deps['getSplitForMonth']>
-    getMonthSummary: NonNullable<Deps['getMonthSummary']>
+    getMonthSummary: Deps['getMonthSummary']
   },
 ) {
   const { userId, message, timezone } = input
@@ -647,7 +647,7 @@ async function answerSplit(
     await reply(splitMissingReply(otherName(users, userId)))
     return
   }
-  if (!input.whoPays) {
+  if (!input.whoPays || !input.getMonthSummary) {
     await reply(splitReply(users, split))
     return
   }
