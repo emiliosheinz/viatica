@@ -31,6 +31,7 @@ import {
   findPendingRequestsForMessage,
 } from './db/pending-requests.ts'
 import { getTimezone, setTimezone } from './db/settings.ts'
+import { findSplitByMessage, getSplitForMonth, setSplit } from './db/splits.ts'
 import { claimUpdate, releaseUpdate } from './db/updates.ts'
 import { findUserByTelegramId, listUsers } from './db/users.ts'
 import { parseEnv } from './env.ts'
@@ -68,6 +69,9 @@ const handleMessage = createHandleMessage({
   setTimezone: (timezone, userId) => setTimezone(db, timezone, userId),
   setBudget: (input) => setBudget(db, input),
   findNextBudget: (monthStart) => findNextBudget(db, monthStart),
+  setSplit: (input) => setSplit(db, input),
+  getSplitForMonth: (monthStart) => getSplitForMonth(db, monthStart),
+  findSplitByMessage: (messageId) => findSplitByMessage(db, messageId),
   getMonthSummary: (now, month, filter) =>
     getMonthSummary(
       {

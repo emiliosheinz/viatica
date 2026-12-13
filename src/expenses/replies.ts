@@ -25,8 +25,8 @@ export const HELP = [
   'Orçamento: nosso orçamento é 15 mil a partir de janeiro',
   'Saldo: quanto sobra hoje?',
   'Resumo: resumo do mês',
-  'Corrigir: responda à confirmação, ex.: na verdade foi 20',
-  'Corrigir: ou edite a mensagem original no Telegram',
+  'Divisão: eu pago 70% e a Duda 30% · quem paga?',
+  'Corrigir: responda à confirmação (ex.: na verdade foi 20) ou edite a mensagem',
   'Apagar: apaga o almoço (eu peço confirmação: sim ou não)',
   'Fuso: estou em Lisboa',
 ].join('\n')

@@ -14,6 +14,9 @@ export const INTENTS = [
   'GET_BALANCE',
   'GET_SUMMARY',
   'LIST_EXPENSES',
+  'SET_SPLIT',
+  'GET_SPLIT',
+  'WHO_PAYS',
   'HELP',
   'NONE',
 ] as const
@@ -100,6 +103,21 @@ const classificationSchema = z
     target: z
       .object({ expenseId: z.number().int().nullable(), candidateIds: z.array(z.number().int()) })
       .nullish(),
+    // Optional so replies for other intents may leave it out. Shares are whole percentages.
+    split: z
+      .object({
+        shares: z
+          .array(
+            z.object({
+              person: z.string().trim().min(1).nullable(),
+              percent: z.number().int().min(0).max(100),
+            }),
+          )
+          .max(10),
+        month: z.number().int().min(1).max(12).nullable(),
+        year: z.number().int().min(2000).max(2100).nullable(),
+      })
+      .nullish(),
     // Optional: only a GET_SUMMARY about one category or one person narrows it here.
     summaryFilter: z
       .object({ category: z.enum(CATEGORIES).nullable(), person: z.string().nullable() })
@@ -117,6 +135,9 @@ const classificationSchema = z
   })
   .refine(({ intent, changes }) => (intent === 'EDIT_EXPENSE') === (changes != null), {
     message: 'EDIT_EXPENSE needs changes; other intents need none',
+  })
+  .refine(({ intent, split }) => (intent === 'SET_SPLIT') === (split != null), {
+    message: 'SET_SPLIT needs a split; other intents need none',
   })
 
 export type Classification = z.infer<typeof classificationSchema>
@@ -154,6 +175,9 @@ Intents:
 - GET_BALANCE: asks how much is left to spend.
 - GET_SUMMARY: asks for totals or a summary, also of one category or one person ('how much did we spend on food', 'how much did Ana spend').
 - LIST_EXPENSES: asks which expenses were logged lately.
+- SET_SPLIT: sets how much of the expenses each person pays ('eu pago 70% e a Duda 30%', 'divisão 70/30').
+- GET_SPLIT: asks which split is set ('qual a divisão?').
+- WHO_PAYS: asks who should pay next ('quem paga?', 'quem paga agora?'). A message saying who paid an expense is ADD_EXPENSE.
 - HELP: asks what the bot can do.
 - NONE: anything else.
 
@@ -176,6 +200,11 @@ budget is null unless the intent is SET_BUDGET. Then:
 - amount: the monthly amount ('15 mil' is 15000), with at most two decimals; 0 when the message says zero.
 - currency: the ISO 4217 code only when the message states it, else null.
 - month: 1 to 12 when the message names the month the budget starts ('from January on' is 1), else null.
+- year: only when the message states the year, else null. Never infer it.
+
+split is null unless the intent is SET_SPLIT. Then:
+- shares: one entry per percentage the message states, in its order. person is the name from Group members it belongs to, written exactly as listed (a nickname or short form counts), '${SENDER_PAID}' when it is the sender's ('eu pago 70%'), or null when the message does not say whose it is ('divisão 70/30'). percent is the whole number stated.
+- month: 1 to 12 when the message names the month the split starts ('a partir de janeiro' is 1), else null.
 - year: only when the message states the year, else null. Never infer it.
 
 changes is null unless the intent is EDIT_EXPENSE. Then it holds only the fields the message changes, each with the same meaning as in items; leave out the others:

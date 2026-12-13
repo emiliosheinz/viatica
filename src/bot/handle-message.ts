@@ -15,6 +15,7 @@ import {
 } from '../budget/daily-limit.ts'
 import type { ExpenseChanges, StoredExpense } from '../db/expenses.ts'
 import type { NewPendingRequest, PendingRequest } from '../db/pending-requests.ts'
+import type { Share, Split } from '../db/splits.ts'
 import {
   addExpenses,
   confirmationText,
@@ -77,6 +78,17 @@ import {
   timezoneSetReply,
 } from '../expenses/replies.ts'
 import {
+  otherName,
+  resolveSplit,
+  splitMissingReply,
+  splitMonthClosedReply,
+  splitReply,
+  splitSetReply,
+  splitSumReply,
+  whoPaysReply,
+  whoQuestion,
+} from '../expenses/split.ts'
+import {
   filteredSummaryReply,
   type MonthSummary,
   type SummaryFilter,
@@ -113,6 +125,17 @@ type Deps = AddExpensesDeps & {
   findNextBudget?: (
     monthStart: string,
   ) => Promise<{ monthlyAmount: string; effectiveFrom: string } | null>
+  /** Stores a split and returns it as stored, the first one on a redelivery. Unwired, SET_SPLIT is ignored. */
+  setSplit?: (input: {
+    shares: Share[]
+    effectiveFrom: string
+    userId: number
+    telegramUserMessageId: number
+  }) => Promise<Split>
+  /** The split of the month starting on `monthStart` ('YYYY-MM-01'), null when none. Unwired, GET_SPLIT and WHO_PAYS are ignored. */
+  getSplitForMonth?: (monthStart: string) => Promise<Split | null>
+  /** The split a message stored, null when none. Unwired, a redelivered split message is classified again. */
+  findSplitByMessage?: (telegramUserMessageId: number) => Promise<Split | null>
   createPendingRequest: (row: NewPendingRequest) => Promise<void>
   findPendingRequest: (
     query: Pick<PendingRequest, 'telegramBotMessageId' | 'userId' | 'type'> & { at: Date },
@@ -208,6 +231,18 @@ export function createHandleMessage({
           }
         }
       }
+      return
+    }
+
+    // A redelivered split message confirms what it stored, however the model would read it now.
+    const storedSplit = await deps.findSplitByMessage?.(message.messageId)
+    if (storedSplit) {
+      const users = deps.listUsers ? await deps.listUsers() : []
+      await deps.sendMessage({
+        chatId: message.chatId,
+        text: splitSetReply(users, storedSplit),
+        replyToMessageId: message.messageId,
+      })
       return
     }
 
@@ -348,6 +383,25 @@ async function handleNewMessage(
       chatId: message.chatId,
       text: latestExpensesReply(latest),
       replyToMessageId: message.messageId,
+    })
+    return
+  }
+  if (classification.intent === 'SET_SPLIT' && classification.split && deps.setSplit) {
+    await setSplit(deps, deps.setSplit, { userId, message, timezone, split: classification.split })
+    return
+  }
+  if (
+    (classification.intent === 'GET_SPLIT' || classification.intent === 'WHO_PAYS') &&
+    deps.getSplitForMonth &&
+    (classification.intent === 'GET_SPLIT' || deps.getMonthSummary)
+  ) {
+    await answerSplit(deps, {
+      userId,
+      message,
+      timezone,
+      whoPays: classification.intent === 'WHO_PAYS',
+      getSplitForMonth: deps.getSplitForMonth,
+      getMonthSummary: deps.getMonthSummary,
     })
     return
   }
@@ -547,6 +601,71 @@ async function setBudget(
   // A redelivery confirms what the first delivery stored, even if the model now reads it differently.
   const next = await deps.findNextBudget?.(stored.effectiveFrom)
   await reply(budgetSetReply(stored.monthlyAmount, stored.effectiveFrom, next))
+}
+
+/** Saves each person's share from the month the message names (see budgetStart) and confirms it. */
+async function setSplit(
+  deps: Deps,
+  store: NonNullable<Deps['setSplit']>,
+  input: {
+    userId: number
+    message: TelegramMessage
+    timezone: string
+    split: NonNullable<Classification['split']>
+  },
+) {
+  const { userId, message, timezone, split } = input
+  const reply = (text: string) =>
+    deps.sendMessage({ chatId: message.chatId, text, replyToMessageId: message.messageId })
+  const users = deps.listUsers ? await deps.listUsers() : []
+  const other = otherName(users, userId)
+  const resolved = resolveSplit(users, split.shares, userId)
+  if ('error' in resolved) {
+    await reply(resolved.error === 'who' ? whoQuestion(other) : splitSumReply(resolved.sum))
+    return
+  }
+  const today = localDay(message.sentAt, timezone)
+  const effectiveFrom = budgetStart(today, split.month, split.year)
+  if (effectiveFrom < `${monthOf(today)}-01`) {
+    await reply(splitMonthClosedReply(other))
+    return
+  }
+  // A redelivery confirms what the first delivery stored, even if the model now reads it differently.
+  const stored = await store({
+    shares: resolved.shares,
+    effectiveFrom,
+    userId,
+    telegramUserMessageId: message.messageId,
+  })
+  await reply(splitSetReply(users, stored))
+}
+
+/** Shows the current month's split, or who should pay next to keep this month's spending at it. */
+async function answerSplit(
+  deps: Deps,
+  input: {
+    userId: number
+    message: TelegramMessage
+    timezone: string
+    whoPays: boolean
+    getSplitForMonth: NonNullable<Deps['getSplitForMonth']>
+    getMonthSummary: Deps['getMonthSummary']
+  },
+) {
+  const { userId, message, timezone } = input
+  const reply = (text: string) =>
+    deps.sendMessage({ chatId: message.chatId, text, replyToMessageId: message.messageId })
+  const users = deps.listUsers ? await deps.listUsers() : []
+  const split = await input.getSplitForMonth(`${monthOf(localDay(message.sentAt, timezone))}-01`)
+  if (!split) {
+    await reply(splitMissingReply(otherName(users, userId)))
+    return
+  }
+  if (!input.whoPays || !input.getMonthSummary) {
+    await reply(splitReply(users, split))
+    return
+  }
+  await reply(whoPaysReply(users, split, await input.getMonthSummary(message.sentAt)))
 }
 
 const DAILY_BALANCE_TODAY_ONLY = 'O saldo diário é só para hoje.'

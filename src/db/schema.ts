@@ -154,3 +154,28 @@ export const pendingRequests = pgTable('pending_requests', {
   payload: jsonb(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })
+
+/**
+ * Each person's whole-percent share of the expenses from a month on. One split is the rows of one
+ * message; a month's split is the latest one effective on or before its first day.
+ */
+export const splits = pgTable(
+  'splits',
+  {
+    id: integer().primaryKey().generatedAlwaysAsIdentity(),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id),
+    percent: smallint().notNull(),
+    effectiveFrom: date('effective_from').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    createdBy: integer('created_by').references(() => users.id, { onDelete: 'set null' }),
+    // The message that set it, so a redelivered message stores it once.
+    telegramUserMessageId: bigint('telegram_user_message_id', { mode: 'number' }).notNull(),
+  },
+  (table) => [
+    uniqueIndex('splits_message_user_unique').on(table.telegramUserMessageId, table.userId),
+    check('splits_percent_range', sql`${table.percent} between 0 and 100`),
+    check('splits_effective_from_month_start', sql`extract(day from ${table.effectiveFrom}) = 1`),
+  ],
+)
