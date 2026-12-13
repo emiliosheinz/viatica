@@ -21,7 +21,7 @@ The name comes from the Latin *viaticum*: the money and provisions a traveler ca
 - Voice messages and receipt photos.
 - WhatsApp (evaluated and dropped because group bots are hard to build there).
 - A dedicated app or web dashboard.
-- Splitting expenses between the two: each expense only records who paid.
+- Splitting each expense between the two: each expense only records who paid. The agreed share of the expenses only answers who pays next (FR13).
 - Logging income (salary, refunds as income): expenses only.
 - Automatic summaries: on demand only. Data export (CSV) is also deferred.
  
@@ -47,7 +47,7 @@ The name comes from the Latin *viaticum*: the money and provisions a traveler ca
  
 ### FR1 — Intent classification
  
-Each message is classified into a typed action (intent): ADD_EXPENSE, EDIT_EXPENSE, DELETE_EXPENSE, SET_BUDGET, SET_TIMEZONE, GET_TIMEZONE, GET_BALANCE, GET_SUMMARY, LIST_EXPENSES and HELP. Messages that don't fit are ignored or answered with help. When the classifier fails on a new message, the bot replies that it did not understand and points to /help. `/start` and `/help` (also `/start@botname`) always reply with the help text, without the classifier.
+Each message is classified into a typed action (intent): ADD_EXPENSE, EDIT_EXPENSE, DELETE_EXPENSE, SET_BUDGET, SET_TIMEZONE, GET_TIMEZONE, GET_BALANCE, GET_SUMMARY, LIST_EXPENSES, SET_SPLIT, GET_SPLIT, WHO_PAYS and HELP. Messages that don't fit are ignored or answered with help. When the classifier fails on a new message, the bot replies that it did not understand and points to /help. `/start` and `/help` (also `/start@botname`) always reply with the help text, without the classifier.
  
 ### FR2 — Add expense
  
@@ -143,6 +143,13 @@ Expenses count in the period they are used, not on the purchase date. E.g., flig
 - Figures match the bot's: expenses count in the month they are used, months default to the group's current one, amounts are BRL numbers (1234.5 for R$ 1.234,50).
 - Requests need `Authorization: Bearer <MCP_TOKEN>`; anything else gets 401. The tools read through the read-only Postgres user (`MCP_DATABASE_URL`). With neither variable set the endpoint does not exist.
 
+### FR13 — Agreed share and who pays next
+
+- A message such as "eu pago 70% e a Duda 30%" sets each person's share of the expenses, in whole percentages, from the month it names on (no month: the current one; a month without a year: its next occurrence, the current month included). A share left out goes to the one person not named ("eu pago 60%" gives Duda 40%). The shares must add up to 100%; otherwise the bot says so and saves nothing. A split that does not say whose each share is ("divisão 70/30"), or names someone who is not a user, is not saved: the bot asks who pays each share. A split starting before the current month is refused.
+- A month's split is the latest one effective on or before it, the last set winning within the same month. The bot confirms the split it stored ("Divisão a partir de dezembro de 2026: Emilio 70%, Duda 30%."), and "qual a divisão?" shows the current month's.
+- "quem paga?" names the person furthest below their share of what the current month counts (expenses by the portion used in the month, as in FR6 and FR7; pending conversions left out and counted), with each person's percentage and amount: "Duda paga. Este mês Emilio pagou 100% (R$ 1.000,00) e Duda 0% (R$ 0,00); a divisão é 70/30." When each one's percentage, rounded half up, equals their share, or nothing was spent, either can pay. Imbalances do not carry over to the next month.
+- With no split for the current month, both questions ask for one instead of assuming 50/50.
+
 ## Data model (initial)
  
 - **users:** id, telegram_user_id, name. Only the two users registered here can use the bot.
@@ -151,6 +158,7 @@ Expenses count in the period they are used, not on the purchase date. E.g., flig
 - **pending_requests:** id, user_id, type (currency or dates), original_message, telegram_bot_message_id, expires_at (10 minutes), created_at.
 - **exchange_rates:** date, currency, rate_to_brl, source.
 - **settings:** timezone, updated_at, updated_by.
+- **splits:** id, user_id, percent, effective_from (first day of the month), created_at, created_by, telegram_user_message_id (one split is the rows of one message).
 - **expense_history** (optional): expense_id, field, old_value, new_value, changed_at.
  
 ## Non-functional requirements
@@ -169,7 +177,7 @@ Expenses count in the period they are used, not on the purchase date. E.g., flig
 - Base currency: Brazilian real (BRL). A message without a currency isn't recorded: the bot asks for the currency or discards the message.
 - Exchange rates: Frankfurter, with the daily rate saved in the database.
 - Categories: fixed list.
-- Expenses aren't split; each one records only who paid.
+- Expenses aren't split; each one records only who paid. An agreed share per person, by month, answers who pays next (FR13).
 - Expenses only; income is out of scope. Refunds become an edit (partial) or a deletion (full).
 - Dynamic daily limit. Expenses count in the month of use, not the month of purchase.
 - Alerts: when the day's limit is exceeded and when the month reaches 80%.
